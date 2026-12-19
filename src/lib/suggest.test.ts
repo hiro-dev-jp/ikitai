@@ -37,6 +37,11 @@ describe('filterCandidates', () => {
   it('未訪問のみ（既定）は「行きたい」だけ', () => expect(ids({})).toEqual(['want']));
   it('未訪問のみ OFF は「行きたい」「また行きたい」', () => expect(ids({ unvisitedOnly: false })).toEqual(['want', 'again']));
   it('行った・見送りは出ない', () => expect(ids({ unvisitedOnly: false })).not.toContain('went'));
+  it('カテゴリで絞る（エリア・タグが同じでもカテゴリが違えば外れる）', () => {
+    const same = { area: '駅前', tags: ['雨の日OK' as const] };
+    const list = [mk('gourmet', { ...same, category: 'グルメ' }), mk('cafe', { ...same, category: 'カフェ' })];
+    expect(filterCandidates(list, cond({ category: 'カフェ', area: '駅前', tags: ['雨の日OK'] })).map((p) => p.id)).toEqual(['cafe']);
+  });
   it('エリア・カテゴリ・タグは AND', () => {
     expect(ids({ unvisitedOnly: false, area: '駅前', tags: ['雨の日OK'] })).toEqual(['want', 'again']);
     expect(ids({ unvisitedOnly: false, tags: ['雨の日OK', '駐車場あり'] })).toEqual(['want']);
