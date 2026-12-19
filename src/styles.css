@@ -459,3 +459,45 @@ ul.note {
 .error-box p {
   margin: 0 0 6px;
 }
+
+/* ---- ストック: 検索・絞り込み ---- */
+.search-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.search-bar input {
+  flex: 1;
+  min-width: 0;
+}
+.search-bar .btn {
+  flex-shrink: 0;
+  padding: 0 14px;
+}
+.btn.active-filter {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--card);
+  border-radius: var(--radius);
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.filter-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.filter-panel .link {
+  align-self: flex-start;
+}
