@@ -241,7 +241,7 @@ textarea:focus {
 }
 .hint {
   align-self: flex-start;
-  min-height: 36px;
+  min-height: var(--tap);
   border: 1px dashed var(--accent);
   border-radius: 999px;
   background: none;

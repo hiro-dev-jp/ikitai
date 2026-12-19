@@ -15,29 +15,71 @@ export type BridgeResult = { ok: true; items: BridgeItem[] } | { ok: false; erro
 
 const CONFIDENCE_KEYS = ['name', 'area', 'category', 'tags'] as const;
 
-/** ```json ... ``` などのコードブロック記号と、前後の説明文を取り除いて JSON 部分だけにする */
-export function stripToJson(text: string): string {
-  let s = text.trim();
-  const fence = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(s);
-  if (fence) s = fence[1].trim();
-  // 先頭の [ または { から、対応する最後の ] または } までを取り出す
-  const start = s.search(/[[{]/);
-  if (start === -1) return s;
-  const close = s[start] === '[' ? ']' : '}';
-  const end = s.lastIndexOf(close);
-  return end > start ? s.slice(start, end + 1) : s.slice(start);
+/** コードブロック記号（```json など）を外す */
+export function stripFence(text: string): string {
+  const fence = /^\s*```[a-zA-Z]*\s*\n?([\s\S]*?)\n?\s*```\s*$/.exec(text);
+  if (fence) return fence[1].trim();
+  // 前後に説明文がある場合: 最初の ``` から最後の ``` まで
+  const first = text.indexOf('```');
+  const last = text.lastIndexOf('```');
+  if (first !== -1 && last > first) return text.slice(first, last).replace(/^```[a-zA-Z]*\s*/, '').trim();
+  return text.trim();
+}
+
+/**
+ * テキストから JSON を読み取る。
+ * 1) そのまま 2) コードブロック記号を外して 3) 括弧の位置を順に試して、の順で最初に読めたものを返す。
+ * 「[抽出結果]」のような説明文の括弧があっても、次の候補を試すので読める。
+ */
+export function extractJson(text: string): { ok: true; value: unknown } | { ok: false } {
+  const tryParse = (s: string): { ok: true; value: unknown } | null => {
+    try {
+      return { ok: true, value: JSON.parse(s) };
+    } catch {
+      return null;
+    }
+  };
+  const whole = tryParse(text.trim());
+  if (whole) return whole;
+  const s = stripFence(text);
+  const unfenced = tryParse(s);
+  if (unfenced) return unfenced;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c !== '[' && c !== '{') continue;
+    const end = s.lastIndexOf(c === '[' ? ']' : '}');
+    if (end <= i) continue;
+    const r = tryParse(s.slice(i, end + 1));
+    if (r) return r;
+  }
+  return { ok: false };
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+const FIELD_KEYS = ['name', 'area', 'category', 'tags', 'memo', 'url'] as const;
+const LABELS: Record<(typeof FIELD_KEYS)[number], string> = { name: '場所名', area: 'エリア', category: 'カテゴリ', tags: 'タグ', memo: 'メモ', url: 'URL' };
 
 function toItem(raw: unknown, index: number): BridgeItem | string {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return `${index + 1}件目がオブジェクト（{ ... }）になっていません`;
   }
   const r = raw as Record<string, unknown>;
+  // 場所の項目が1つもない（{"places": [...]} など別の形）は読めないものとして扱う
+  if (!FIELD_KEYS.some((k) => k in r)) {
+    return `${index + 1}件目に場所の項目（name など）が見つかりません`;
+  }
   const notes: string[] = [];
   const uncertain: Uncertain = {};
   const draft = emptyDraft();
+
+  // 文字列のはずの項目に別の型が入っていたら、空にして要確認
+  for (const k of ['name', 'area', 'memo', 'url'] as const) {
+    if (r[k] !== undefined && r[k] !== null && typeof r[k] !== 'string') {
+      notes.push(`${LABELS[k]}の形式が正しくないため空にしました`);
+      uncertain[k] = true;
+    }
+  }
 
   draft.name = str(r.name);
   draft.area = str(r.area);
@@ -56,21 +98,28 @@ function toItem(raw: unknown, index: number): BridgeItem | string {
     uncertain.category = true;
   }
 
+  if (r.tags !== undefined && r.tags !== null && !Array.isArray(r.tags)) {
+    notes.push('タグの形式が正しくない（配列でない）ため空にしました');
+    uncertain.tags = true;
+  }
   const rawTags = Array.isArray(r.tags) ? r.tags : [];
   const tags: Tag[] = [];
   for (const t of rawTags) {
     const v = str(t);
     if (isTag(v)) {
       if (!tags.includes(v)) tags.push(v);
-    } else if (v) {
-      notes.push(`タグ「${v}」は候補にないため外しました`);
+    } else {
+      notes.push(v ? `タグ「${v}」は候補にないため外しました` : `タグに読めない値（${JSON.stringify(t)}）があったため外しました`);
+      uncertain.tags = true;
     }
   }
   draft.tags = tags;
 
-  const conf = typeof r.confidence === 'object' && r.confidence !== null ? (r.confidence as Record<string, unknown>) : {};
+  // 確からしさが「高」「中」以外（低・欠落・不正）の項目は要確認にする
+  const conf = typeof r.confidence === 'object' && r.confidence !== null && !Array.isArray(r.confidence) ? (r.confidence as Record<string, unknown>) : {};
   for (const k of CONFIDENCE_KEYS) {
-    if (str(conf[k]) === '低') uncertain[k] = true;
+    const v = str(conf[k]);
+    if (v !== '高' && v !== '中') uncertain[k] = true;
   }
   if (!draft.name) uncertain.name = true;
 
@@ -81,13 +130,12 @@ function toItem(raw: unknown, index: number): BridgeItem | string {
 export function parseBridgeJson(text: string): BridgeResult {
   if (!text.trim()) return { ok: false, error: '貼り付け欄が空です。' };
 
-  let data: unknown;
-  try {
-    data = JSON.parse(stripToJson(text));
-  } catch {
+  const parsed = extractJson(text);
+  if (!parsed.ok) {
     // ブラウザの英語エラー文は出さず、よくある原因だけ伝える
-    return { ok: false, error: 'JSONとして読めませんでした。返答の一部だけをコピーしたか、AIが説明文まじりで返した可能性があります。' };
+    return { ok: false, error: 'JSONとして読めませんでした。返答の一部だけをコピーしたか、AIの返答が途中で切れている可能性があります。' };
   }
+  const data = parsed.value;
 
   const list = Array.isArray(data) ? data : [data]; // 1件だけオブジェクトで返ってきた場合も受け付ける
   if (list.length === 0) return { ok: false, error: '場所が1件も含まれていません。' };

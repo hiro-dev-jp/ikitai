@@ -50,6 +50,7 @@ export function UrlPanel({ onSaved }: { onSaved: (s: Saved) => void }) {
           key={formKey}
           initial={loaded.draft}
           hint={loaded.hint}
+          estimateFromText
           submitLabel="登録する"
           cancelLabel="URLを入れ直す"
           onCancel={() => setLoaded(null)}

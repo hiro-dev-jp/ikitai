@@ -1,7 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { CATEGORIES, TAGS, type Category, type Desire, type PlaceDraft, type Tag } from '../types';
 import { useAreas } from '../hooks';
 import { normalizeUrl } from '../db';
+import { estimate } from '../extract/keywords';
 
 export type Visit = { visitedAt: string; visitMemo: string };
 
@@ -17,9 +18,11 @@ type Props = {
   uncertain?: Partial<Record<keyof PlaceDraft, boolean>>;
   /** 推定された候補（キーワード辞書）。押すと反映する */
   hint?: { category?: Category; tags?: Tag[] };
+  /** 場所名・メモに書かれた文からもキーワード辞書で候補を出す（登録時のみ） */
+  estimateFromText?: boolean;
 };
 
-export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint }: Props) {
+export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint, estimateFromText = false }: Props) {
   const [d, setD] = useState<PlaceDraft>(initial);
   const [visit, setVisit] = useState<Visit | undefined>(initialVisit);
   const [nameError, setNameError] = useState('');
@@ -29,6 +32,9 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
   const nameRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const areas = useAreas();
+  // 同じ画面に複数のフォームがあっても id が重ならないようにする
+  const uid = useId();
+  const ids = { nameErr: `${uid}-name-err`, urlErr: `${uid}-url-err`, areas: `${uid}-areas` };
 
   const set = <K extends keyof PlaceDraft>(k: K, v: PlaceDraft[K]) => setD((prev) => ({ ...prev, [k]: v }));
   const toggleTag = (t: Tag) => set('tags', d.tags.includes(t) ? d.tags.filter((x) => x !== t) : [...d.tags, t]);
@@ -58,8 +64,11 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
   const field = (k: keyof PlaceDraft) => 'field' + (uncertain[k] ? ' uncertain' : '');
   const checkMark = (k: keyof PlaceDraft) => (uncertain[k] ? <span className="check-badge">要確認</span> : null);
 
-  const hintTags = hint?.tags?.filter((t) => !d.tags.includes(t)) ?? [];
-  const hintCategory = hint?.category && hint.category !== d.category ? hint.category : undefined;
+  // 渡された候補と、入力中の文からの推定を合わせる。反映は利用者がボタンを押したときだけ
+  const live = estimateFromText ? estimate(`${d.name} ${d.memo}`) : { tags: [] as Tag[], category: undefined };
+  const hintTags = [...new Set([...(hint?.tags ?? []), ...live.tags])].filter((t) => !d.tags.includes(t));
+  const suggested = hint?.category ?? live.category;
+  const hintCategory = suggested && suggested !== d.category ? suggested : undefined;
 
   return (
     <form className="place-form" onSubmit={submit} noValidate>
@@ -72,10 +81,10 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
           placeholder="例: ひだまり食堂"
           autoComplete="off"
           aria-invalid={!!nameError}
-          aria-describedby={nameError ? 'name-error' : undefined}
+          aria-describedby={nameError ? ids.nameErr : undefined}
         />
         {nameError && (
-          <span className="error" id="name-error">
+          <span className="error" id={ids.nameErr}>
             {nameError}
           </span>
         )}
@@ -83,8 +92,8 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
 
       <label className={field('area')}>
         <span className="label">エリア {checkMark('area')}</span>
-        <input value={d.area} onChange={(e) => set('area', e.target.value)} list="area-list" placeholder="例: 駅前、隣町" autoComplete="off" />
-        <datalist id="area-list">
+        <input value={d.area} onChange={(e) => set('area', e.target.value)} list={ids.areas} placeholder="例: 駅前、隣町" autoComplete="off" />
+        <datalist id={ids.areas}>
           {areas.map((a) => (
             <option key={a} value={a} />
           ))}
@@ -145,10 +154,10 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
           placeholder="https://..."
           autoComplete="off"
           aria-invalid={!!urlError}
-          aria-describedby={urlError ? 'url-error' : undefined}
+          aria-describedby={urlError ? ids.urlErr : undefined}
         />
         {urlError && (
-          <span className="error" id="url-error">
+          <span className="error" id={ids.urlErr}>
             {urlError}
           </span>
         )}
@@ -180,7 +189,7 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
 
       <div className="form-actions">
         {onCancel && (
-          <button type="button" className="btn" onClick={onCancel}>
+          <button type="button" className="btn" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </button>
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBridgeJson, stripToJson } from './bridge';
+import { parseBridgeJson, stripFence } from './bridge';
 
 const one = {
   name: 'こもれび食堂',
@@ -35,6 +35,11 @@ describe('parseBridgeJson 正常系', () => {
     expect(r.ok && r.items[0].uncertain).toEqual({ area: true });
   });
 
+  it('confidence が欠けている・不正な項目も要確認にする', () => {
+    const r = parseBridgeJson(JSON.stringify([{ ...one, confidence: { name: '高', area: 'たぶん' } }]));
+    expect(r.ok && r.items[0].uncertain).toEqual({ area: true, category: true, tags: true });
+  });
+
   it('場所名が空なら要確認にする', () => {
     const r = parseBridgeJson(JSON.stringify([{ ...one, name: '' }]));
     expect(r.ok && r.items[0].uncertain.name).toBe(true);
@@ -52,8 +57,18 @@ describe('コードブロック・前後の文', () => {
     expect(r.ok).toBe(true);
   });
 
-  it('stripToJson は言語名なしの ``` も外す', () => {
-    expect(stripToJson('```\n[1]\n```')).toBe('[1]');
+  it('stripFence は言語名なしの ``` も外す', () => {
+    expect(stripFence('```\n[1]\n```')).toBe('[1]');
+  });
+
+  it('JSON の値の中に ``` があっても壊さない', () => {
+    const r = parseBridgeJson(JSON.stringify([{ ...one, memo: ' ```メモ``` ' }]));
+    expect(r.ok && r.items[0].draft.memo).toBe('```メモ```');
+  });
+
+  it('説明文に括弧があっても読める', () => {
+    const r = parseBridgeJson('[抽出結果]\n' + JSON.stringify([one]));
+    expect(r.ok && r.items[0].draft.name).toBe('こもれび食堂');
   });
 });
 
@@ -118,8 +133,27 @@ describe('不正なカテゴリ・タグの除外', () => {
     expect(r.ok && r.items[0].draft.url).toBe('');
   });
 
-  it('tags が配列でなくても落ちない', () => {
+  it('tags が配列でなければ空にして注意・要確認', () => {
     const r = parseBridgeJson(JSON.stringify([{ ...one, tags: '駐車場あり' }]));
-    expect(r.ok && r.items[0].draft.tags).toEqual([]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.items[0].draft.tags).toEqual([]);
+    expect(r.items[0].uncertain.tags).toBe(true);
+    expect(r.items[0].notes.join()).toContain('タグの形式');
+  });
+
+  it('文字列でない値のタグは外して注意', () => {
+    const r = parseBridgeJson(JSON.stringify([{ ...one, tags: [42] }]));
+    expect(r.ok && r.items[0].notes.join()).toContain('42');
+  });
+
+  it('場所名が文字列でなければ空にして要確認', () => {
+    const r = parseBridgeJson(JSON.stringify([{ ...one, name: 123 }]));
+    expect(r.ok && r.items[0].draft.name).toBe('');
+    expect(r.ok && r.items[0].uncertain.name).toBe(true);
+  });
+
+  it('場所の項目がない別の構造はエラー', () => {
+    expect(parseBridgeJson(JSON.stringify({ places: [one] })).ok).toBe(false);
   });
 });

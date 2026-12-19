@@ -1,18 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { EXTRACTION_PROMPT } from '../extract/prompt';
 import { parseBridgeJson, type BridgeItem } from '../extract/bridge';
 import { addPlace } from '../db';
 import { PlaceForm } from './PlaceForm';
-import type { Saved } from '../screens/AddScreen';
 
 type Review = { items: BridgeItem[]; index: number; saved: number; skipped: number };
 
-export function BridgePanel({ onSaved }: { onSaved: (s: Saved) => void }) {
+export function BridgePanel() {
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [review, setReview] = useState<Review | null>(null);
   const [summary, setSummary] = useState<{ saved: number; skipped: number } | null>(null);
+  // 取り込みごとに番号を振り、やめた後に古い保存処理が画面を戻さないようにする
+  const session = useRef(0);
 
   const copy = async () => {
     try {
@@ -32,6 +33,7 @@ export function BridgePanel({ onSaved }: { onSaved: (s: Saved) => void }) {
     }
     setError('');
     setSummary(null);
+    session.current += 1;
     setReview({ items: r.items, index: 0, saved: 0, skipped: 0 });
     window.scrollTo(0, 0);
   };
@@ -74,12 +76,18 @@ export function BridgePanel({ onSaved }: { onSaved: (s: Saved) => void }) {
           cancelLabel="スキップ"
           onCancel={() => next(review, false)}
           onSubmit={async (draft) => {
-            const id = await addPlace(draft);
-            onSaved({ id, name: draft.name.trim() });
-            next(review, true);
+            const s = session.current;
+            await addPlace(draft);
+            if (s === session.current) next(review, true);
           }}
         />
-        <button className="link" onClick={() => setReview(null)}>
+        <button
+          className="link"
+          onClick={() => {
+            session.current += 1;
+            setReview(null);
+          }}
+        >
           取り込みをやめて貼り付けに戻る
         </button>
       </section>

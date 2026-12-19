@@ -58,10 +58,12 @@ export function AddScreen({ nav }: { nav: Nav }) {
         </div>
       )}
 
-      {mode === 'manual' && (
+      {/* 入口を切り替えても入力途中の内容が消えないよう、3つとも描画したまま隠す */}
+      <div hidden={mode !== 'manual'}>
         <PlaceForm
           key={formKey}
           initial={emptyDraft()}
+          estimateFromText
           submitLabel="登録する"
           onSubmit={async (draft) => {
             const id = await addPlace(draft);
@@ -69,9 +71,13 @@ export function AddScreen({ nav }: { nav: Nav }) {
             setFormKey((k) => k + 1);
           }}
         />
-      )}
-      {mode === 'bridge' && <BridgePanel onSaved={onSaved} />}
-      {mode === 'url' && <UrlPanel onSaved={onSaved} />}
+      </div>
+      <div hidden={mode !== 'bridge'}>
+        <BridgePanel />
+      </div>
+      <div hidden={mode !== 'url'}>
+        <UrlPanel onSaved={onSaved} />
+      </div>
     </>
   );
 }
