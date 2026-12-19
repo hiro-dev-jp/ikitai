@@ -1,11 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { CATEGORIES, TAGS, type Category, type Desire, type PlaceDraft, type Tag } from '../types';
 import { useAreas } from '../hooks';
+import { normalizeUrl } from '../db';
+
+export type Visit = { visitedAt: string; visitMemo: string };
 
 type Props = {
   initial: PlaceDraft;
+  /** 訪問済みの場所を編集するときだけ渡す。行った日・感想の欄が出る */
+  initialVisit?: Visit;
   submitLabel: string;
-  onSubmit: (draft: PlaceDraft) => void | Promise<void>;
+  onSubmit: (draft: PlaceDraft, visit?: Visit) => void | Promise<void>;
   onCancel?: () => void;
   cancelLabel?: string;
   /** 要確認として目立たせる項目（AIブリッジの confidence: 低） */
@@ -14,9 +19,15 @@ type Props = {
   hint?: { category?: Category; tags?: Tag[] };
 };
 
-export function PlaceForm({ initial, submitLabel, onSubmit, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint }: Props) {
+export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint }: Props) {
   const [d, setD] = useState<PlaceDraft>(initial);
-  const [error, setError] = useState('');
+  const [visit, setVisit] = useState<Visit | undefined>(initialVisit);
+  const [nameError, setNameError] = useState('');
+  const [urlError, setUrlError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const urlRef = useRef<HTMLInputElement>(null);
   const areas = useAreas();
 
   const set = <K extends keyof PlaceDraft>(k: K, v: PlaceDraft[K]) => setD((prev) => ({ ...prev, [k]: v }));
@@ -24,12 +35,24 @@ export function PlaceForm({ initial, submitLabel, onSubmit, onCancel, cancelLabe
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!d.name.trim()) {
-      setError('場所名を入れてください');
-      return;
+    if (busy) return; // 連打による重複保存を防ぐ
+    const badName = !d.name.trim();
+    const badUrl = d.url.trim() !== '' && normalizeUrl(d.url) === '';
+    setNameError(badName ? '場所名を入れてください' : '');
+    setUrlError(badUrl ? 'URLの形式が正しくありません（空欄でもかまいません）' : '');
+    // エラーのある欄へ移動して気づけるようにする
+    if (badName) return nameRef.current?.focus();
+    if (badUrl) return urlRef.current?.focus();
+    setSaveError('');
+    setBusy(true);
+    try {
+      await onSubmit(d, visit);
+    } catch (err) {
+      console.error(err);
+      setSaveError('保存できませんでした。もう一度お試しください。');
+    } finally {
+      setBusy(false);
     }
-    setError('');
-    await onSubmit(d);
   };
 
   const field = (k: keyof PlaceDraft) => 'field' + (uncertain[k] ? ' uncertain' : '');
@@ -42,8 +65,20 @@ export function PlaceForm({ initial, submitLabel, onSubmit, onCancel, cancelLabe
     <form className="place-form" onSubmit={submit} noValidate>
       <label className={field('name')}>
         <span className="label">場所名 <em>必須</em> {checkMark('name')}</span>
-        <input value={d.name} onChange={(e) => set('name', e.target.value)} placeholder="例: ひだまり食堂" autoComplete="off" />
-        {error && <span className="error">{error}</span>}
+        <input
+          ref={nameRef}
+          value={d.name}
+          onChange={(e) => set('name', e.target.value)}
+          placeholder="例: ひだまり食堂"
+          autoComplete="off"
+          aria-invalid={!!nameError}
+          aria-describedby={nameError ? 'name-error' : undefined}
+        />
+        {nameError && (
+          <span className="error" id="name-error">
+            {nameError}
+          </span>
+        )}
       </label>
 
       <label className={field('area')}>
@@ -101,7 +136,22 @@ export function PlaceForm({ initial, submitLabel, onSubmit, onCancel, cancelLabe
 
       <label className={field('url')}>
         <span className="label">URL {checkMark('url')}</span>
-        <input type="url" inputMode="url" value={d.url} onChange={(e) => set('url', e.target.value)} placeholder="https://..." autoComplete="off" />
+        <input
+          ref={urlRef}
+          type="url"
+          inputMode="url"
+          value={d.url}
+          onChange={(e) => set('url', e.target.value)}
+          placeholder="https://..."
+          autoComplete="off"
+          aria-invalid={!!urlError}
+          aria-describedby={urlError ? 'url-error' : undefined}
+        />
+        {urlError && (
+          <span className="error" id="url-error">
+            {urlError}
+          </span>
+        )}
       </label>
 
       <label className={field('memo')}>
@@ -109,14 +159,33 @@ export function PlaceForm({ initial, submitLabel, onSubmit, onCancel, cancelLabe
         <textarea value={d.memo} onChange={(e) => set('memo', e.target.value)} rows={3} />
       </label>
 
+      {visit && (
+        <>
+          <label className="field">
+            <span className="label">行った日</span>
+            <input type="date" value={visit.visitedAt} onChange={(e) => setVisit({ ...visit, visitedAt: e.target.value })} />
+          </label>
+          <label className="field">
+            <span className="label">感想メモ</span>
+            <textarea rows={3} value={visit.visitMemo} onChange={(e) => setVisit({ ...visit, visitMemo: e.target.value })} />
+          </label>
+        </>
+      )}
+
+      {saveError && (
+        <p className="error" role="alert">
+          {saveError}
+        </p>
+      )}
+
       <div className="form-actions">
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>
             {cancelLabel}
           </button>
         )}
-        <button type="submit" className="btn primary">
-          {submitLabel}
+        <button type="submit" className="btn primary" disabled={busy}>
+          {busy ? '保存中…' : submitLabel}
         </button>
       </div>
     </form>

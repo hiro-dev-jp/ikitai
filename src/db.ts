@@ -14,13 +14,28 @@ class IkitaiDB extends Dexie {
 
 export const db = new IkitaiDB();
 
+/** URL を正規化する。スキームがなければ https:// を補い、http(s) 以外は空にする */
+export function normalizeUrl(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(withScheme);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 保存前の整形（前後の空白除去、URL正規化） */
+export function cleanDraft(draft: PlaceDraft): PlaceDraft {
+  return { ...draft, name: draft.name.trim(), area: draft.area.trim(), url: normalizeUrl(draft.url) };
+}
+
 export function newPlace(draft: PlaceDraft, now = new Date()): Place {
   const iso = now.toISOString();
   return {
-    ...draft,
-    name: draft.name.trim(),
-    url: draft.url.trim(),
-    area: draft.area.trim(),
+    ...cleanDraft(draft),
     id: crypto.randomUUID(),
     status: '行きたい',
     visitedAt: null,

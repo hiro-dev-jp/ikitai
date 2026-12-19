@@ -9,6 +9,18 @@ import { elapsedLabel, formatDate, mapUrl, todayInput } from '../lib/format';
 export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
   const place = usePlace(id);
   const [visitForm, setVisitForm] = useState<{ date: string; memo: string } | null>(null);
+  const [error, setError] = useState('');
+
+  // DB 書き込みの失敗を画面に出す
+  const run = async (fn: () => Promise<void>) => {
+    setError('');
+    try {
+      await fn();
+    } catch (err) {
+      console.error(err);
+      setError('保存できませんでした。もう一度お試しください。');
+    }
+  };
 
   if (place === undefined) return null;
   if (place === null) {
@@ -28,13 +40,15 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
       return;
     }
     setVisitForm(null);
-    await changeStatus(place.id, s);
+    await run(() => changeStatus(place.id, s));
   };
 
   const onDelete = async () => {
     if (!window.confirm(`「${place.name}」を削除します。元に戻せません。よろしいですか？`)) return;
-    await deletePlace(place.id);
-    nav.back();
+    await run(async () => {
+      await deletePlace(place.id);
+      nav.back();
+    });
   };
 
   return (
@@ -64,7 +78,7 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
         <dd>{place.tags.length ? place.tags.join('・') : '—'}</dd>
         <dt>メモ</dt>
         <dd className="pre">{place.memo || '—'}</dd>
-        {(place.status === '行った' || place.status === 'また行きたい') && (
+        {(place.visitedAt || place.visitMemo) && (
           <>
             <dt>行った日</dt>
             <dd>{formatDate(place.visitedAt) || '—'}</dd>
@@ -72,10 +86,14 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
             <dd className="pre">{place.visitMemo || '—'}</dd>
           </>
         )}
+        <dt>登録日</dt>
+        <dd>{formatDate(place.createdAt)}</dd>
+        <dt>更新日</dt>
+        <dd>{formatDate(place.updatedAt)}</dd>
       </dl>
 
       <div className="link-buttons">
-        {place.url && (
+        {/^https?:\/\//.test(place.url) && (
           <a className="btn" href={place.url} target="_blank" rel="noopener noreferrer">
             元のページを開く
           </a>
@@ -100,8 +118,10 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
             className="visit-form"
             onSubmit={async (e) => {
               e.preventDefault();
-              await changeStatus(place.id, '行った', { visitedAt: visitForm.date, visitMemo: visitForm.memo });
-              setVisitForm(null);
+              await run(async () => {
+                await changeStatus(place.id, '行った', { visitedAt: visitForm.date, visitMemo: visitForm.memo });
+                setVisitForm(null);
+              });
             }}
           >
             <label className="field">
@@ -121,6 +141,11 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
               </button>
             </div>
           </form>
+        )}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
         )}
       </section>
 

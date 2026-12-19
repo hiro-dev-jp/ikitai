@@ -1,6 +1,6 @@
 import type { Nav } from '../nav';
 import { usePlace } from '../hooks';
-import { updatePlace } from '../db';
+import { cleanDraft, updatePlace } from '../db';
 import { PlaceForm } from '../components/PlaceForm';
 
 export function EditScreen({ id, nav }: { id: string; nav: Nav }) {
@@ -17,6 +17,9 @@ export function EditScreen({ id, nav }: { id: string; nav: Nav }) {
     );
   }
 
+  // 行った場所は、状態を変えずに行った日・感想も直せるようにする
+  const visited = place.status === '行った' || place.status === 'また行きたい';
+
   return (
     <>
       <header className="page-head">
@@ -24,10 +27,11 @@ export function EditScreen({ id, nav }: { id: string; nav: Nav }) {
       </header>
       <PlaceForm
         initial={{ name: place.name, url: place.url, area: place.area, category: place.category, tags: place.tags, desire: place.desire, memo: place.memo }}
+        initialVisit={visited ? { visitedAt: place.visitedAt?.slice(0, 10) ?? '', visitMemo: place.visitMemo } : undefined}
         submitLabel="保存する"
         onCancel={nav.back}
-        onSubmit={async (d) => {
-          await updatePlace(id, { ...d, name: d.name.trim(), url: d.url.trim(), area: d.area.trim() });
+        onSubmit={async (d, visit) => {
+          await updatePlace(id, { ...cleanDraft(d), ...(visit ? { visitedAt: visit.visitedAt || null, visitMemo: visit.visitMemo } : {}) });
           nav.back();
         }}
       />
