@@ -104,21 +104,21 @@ export function BridgePanel() {
       )}
 
       <ol className="howto">
-        <li>下のボタンで抽出用プロンプトをコピー</li>
-        <li>ふだん使っているAIチャットに、プロンプトと投稿文（または画像）を一緒に送る</li>
-        <li>返ってきたJSONをコピーして、下の欄に貼り付け</li>
+        <li>プロンプトをコピー</li>
+        <li>投稿文（または画像）と一緒にAIチャットへ送る</li>
+        <li>返答を下の欄に貼り付け</li>
       </ol>
 
       <p className="note warn">
-        ⚠ 家族の顔や自宅が写った写真など、私的なスクリーンショットはAIチャットへ送らないでください。お店の投稿文だけを送るのがおすすめです。
+        ⚠ 家族の顔・自宅などが写る画像は送らないでください。お店の投稿文がおすすめです。
       </p>
 
       <button className="btn primary big" onClick={copy}>
         {copyState === 'done' ? '✓ コピーしました' : '抽出プロンプトをコピー'}
       </button>
-      {copyState === 'failed' && <p className="error">コピーできませんでした。下の「プロンプト全文」を長押しでコピーしてください。</p>}
+      {copyState === 'failed' && <p className="error">コピーできませんでした。下の「プロンプト全文を表示」を開いて、長押しでコピーしてください。</p>}
       <details className="prompt-box" open={copyState === 'failed'}>
-        <summary>プロンプト全文</summary>
+        <summary>プロンプト全文を表示</summary>
         <pre>{EXTRACTION_PROMPT}</pre>
       </details>
 

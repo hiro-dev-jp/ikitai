@@ -34,8 +34,17 @@ export function BackupPanel() {
     setMessage(null);
     setPending(null);
     if (!file) return;
-    const r = parseBackup(await file.text());
-    if (fileRef.current) fileRef.current.value = ''; // 同じファイルを選び直せるように
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (err) {
+      console.error(err);
+      setMessage({ kind: 'error', text: 'ファイルを読み込めませんでした。' });
+      return;
+    } finally {
+      if (fileRef.current) fileRef.current.value = ''; // 同じファイルを選び直せるように
+    }
+    const r = parseBackup(text);
     if (!r.ok) {
       setMessage({ kind: 'error', text: r.error });
       return;
@@ -94,7 +103,7 @@ export function BackupPanel() {
                 追加する
               </button>
             </div>
-            <p className="sub">追加: いまのデータに足します（同じ場所は上書き）。置き換える: いまのデータを消してから取り込みます。</p>
+            <p className="sub">追加: いまのデータに足します（同じデータ＝同じIDは上書き。場所名では重複を判定しません）。置き換える: いまのデータを消してから取り込みます。</p>
           </div>
         )}
 

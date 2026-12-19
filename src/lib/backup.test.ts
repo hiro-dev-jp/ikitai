@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupFileName, parseBackup, toBackupJson } from './backup';
+import { backupFileName, normDateOnly, normIsoDateTime, parseBackup, toBackupJson } from './backup';
 import type { Place } from '../types';
 
 const place: Place = {
@@ -40,6 +40,28 @@ describe('バックアップ', () => {
 
   it('未対応の版はエラー', () => {
     expect(parseBackup(JSON.stringify({ app: 'ikitai', version: 2, places: [] })).ok).toBe(false);
+  });
+
+  it('版数が変な値でも例外を投げない', () => {
+    expect(parseBackup('{"app":"ikitai","version":{"toString":null},"places":[]}').ok).toBe(false);
+  });
+
+  it('日時は ISO 形式だけ受け付ける', () => {
+    expect(normIsoDateTime('2026-12-20T09:00:00.000Z')).toBe('2026-12-20T09:00:00.000Z');
+    expect(normIsoDateTime('2026-12-20T18:00:00+09:00')).toBe('2026-12-20T09:00:00.000Z');
+    expect(normIsoDateTime('1')).toBeNull();
+    expect(normIsoDateTime('2026-12-20')).toBeNull();
+  });
+
+  it('行った日は実在する YYYY-MM-DD だけ', () => {
+    expect(normDateOnly('2026-02-28')).toBe('2026-02-28');
+    expect(normDateOnly('2026-02-30')).toBeNull();
+    expect(normDateOnly('2026/02/01')).toBeNull();
+  });
+
+  it('createdAt が不正な件は取り込まない', () => {
+    const r = parseBackup(JSON.stringify({ app: 'ikitai', version: 1, places: [{ ...place, createdAt: '1' }] }));
+    expect(r.ok && r.skipped).toBe(1);
   });
 
   it('壊れた件は飛ばして数える', () => {

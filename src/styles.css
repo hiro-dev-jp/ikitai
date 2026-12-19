@@ -5,10 +5,10 @@
   --muted: #8a7a6d;
   --line: #f0e2d2;
   --accent: #f08a4b;
-  --accent-dark: #c9652a;
+  --accent-dark: #a8521f; /* 文字に使う濃いオレンジ（白・クリーム地で 5:1 以上） */
   --accent-soft: #ffe8d6;
-  --green: #4f9d69;
-  --blue: #4a85c0;
+  --green: #2f7a4a;
+  --blue: #2f679e;
   --warn: #e0a100;
   --danger: #c84b4b;
   --radius: 14px;
@@ -117,16 +117,17 @@ h2 {
   border: 1px solid var(--line);
   background: var(--card);
   text-decoration: none;
+  color: var(--text); /* <a class="btn"> がリンクの青にならないように */
   cursor: pointer;
   font-weight: 600;
 }
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--text); /* 白文字だとコントラスト 2.5:1 で読みにくいため濃い茶色（5.2:1） */
 }
 .btn.primary:active {
-  background: var(--accent-dark);
+  filter: brightness(0.93);
 }
 .btn.ghost {
   border-color: transparent;
@@ -314,6 +315,7 @@ textarea:focus {
 }
 .status-want {
   background: var(--accent);
+  color: var(--text);
 }
 .status-went {
   background: var(--green);
@@ -322,7 +324,7 @@ textarea:focus {
   background: var(--blue);
 }
 .status-skip {
-  background: #a99c90;
+  background: #776a5e;
 }
 
 /* ---- 詳細 ---- */
@@ -434,6 +436,25 @@ ul.note {
 .progress {
   margin: 0;
   font-weight: 700;
+}
+.prompt-box summary,
+.settings summary {
+  list-style: none;
+}
+.prompt-box summary::-webkit-details-marker,
+.settings summary::-webkit-details-marker {
+  display: none;
+}
+/* 開閉できることが分かるよう矢印を付ける */
+.prompt-box summary::before,
+.settings summary::before {
+  content: '▸';
+  margin-right: 6px;
+  transition: transform 0.15s;
+}
+.prompt-box[open] summary::before,
+.settings[open] summary::before {
+  transform: rotate(90deg);
 }
 .prompt-box summary {
   min-height: var(--tap);

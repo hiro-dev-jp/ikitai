@@ -21,7 +21,23 @@ export function backupFileName(now = new Date()): string {
 export type BackupResult = { ok: true; places: Place[]; skipped: number } | { ok: false; error: string };
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
-const isIsoDate = (v: unknown): v is string => isStr(v) && !Number.isNaN(new Date(v).getTime());
+
+/** ISO 形式の日時（例: 2026-12-20T09:00:00.000Z）だけ受け付け、toISOString の形にそろえる */
+export function normIsoDateTime(v: unknown): string | null {
+  if (!isStr(v) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(v)) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** 行った日（YYYY-MM-DD）。2026-02-30 のような存在しない日付は受け付けない */
+export function normDateOnly(v: unknown): string | null {
+  if (!isStr(v)) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? v : null;
+}
 
 /** 1件分を検証する。必須項目が壊れていれば null（その件は取り込まない） */
 function toPlace(raw: unknown): Place | null {
@@ -29,7 +45,8 @@ function toPlace(raw: unknown): Place | null {
   const r = raw as Record<string, unknown>;
   if (!isStr(r.id) || !r.id || !isStr(r.name) || !r.name.trim()) return null;
   if (!isCategory(r.category) || !isStatus(r.status)) return null;
-  if (!isIsoDate(r.createdAt)) return null;
+  const createdAt = normIsoDateTime(r.createdAt);
+  if (!createdAt) return null;
   const desire = r.desire === 1 || r.desire === 2 || r.desire === 3 ? (r.desire as Desire) : 2;
   return {
     id: r.id,
@@ -41,11 +58,11 @@ function toPlace(raw: unknown): Place | null {
     desire,
     memo: isStr(r.memo) ? r.memo : '',
     status: r.status,
-    visitedAt: isIsoDate(r.visitedAt) ? r.visitedAt : null,
+    visitedAt: normDateOnly(r.visitedAt),
     visitMemo: isStr(r.visitMemo) ? r.visitMemo : '',
-    createdAt: r.createdAt,
-    updatedAt: isIsoDate(r.updatedAt) ? r.updatedAt : r.createdAt,
-    lastSuggestedAt: isIsoDate(r.lastSuggestedAt) ? r.lastSuggestedAt : null,
+    createdAt,
+    updatedAt: normIsoDateTime(r.updatedAt) ?? createdAt,
+    lastSuggestedAt: normIsoDateTime(r.lastSuggestedAt),
   };
 }
 
@@ -61,7 +78,7 @@ export function parseBackup(text: string): BackupResult {
   if (!d || typeof d !== 'object' || d.app !== 'ikitai' || !Array.isArray(d.places)) {
     return { ok: false, error: 'このアプリ（いきたい）のバックアップファイルではないようです。' };
   }
-  if (d.version !== 1) return { ok: false, error: `対応していない版のファイルです（version: ${String(d.version)}）。` };
+  if (d.version !== 1) return { ok: false, error: '対応していない版のバックアップファイルです。アプリを最新にしてから取り込んでください。' };
 
   const places: Place[] = [];
   const seen = new Set<string>();
