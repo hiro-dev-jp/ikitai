@@ -490,14 +490,55 @@ ul.note {
 }
 .filter-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .filter-grid label {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+.filter-grid select {
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 .filter-panel .link {
   align-self: flex-start;
+}
+
+/* ---- ホーム: 週末提案 ---- */
+.suggest-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--card);
+  border-radius: var(--radius);
+  border: 2px solid var(--accent-soft);
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.switch input {
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.suggestions .row {
+  border: 2px solid var(--accent-soft);
+}
+.stars {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.reason {
+  font-size: 0.95rem;
+  color: var(--accent-dark);
 }

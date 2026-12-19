@@ -64,6 +64,14 @@ export async function changeStatus(id: string, status: Status, visit?: { visited
   }
 }
 
+/** 提案した場所の lastSuggestedAt を記録する（内容の編集ではないので updatedAt は変えない） */
+export async function markSuggested(ids: string[], now = new Date()) {
+  const iso = now.toISOString();
+  await db.transaction('rw', db.places, async () => {
+    for (const id of ids) await db.places.update(id, { lastSuggestedAt: iso });
+  });
+}
+
 export async function deletePlace(id: string) {
   await db.places.delete(id);
 }
