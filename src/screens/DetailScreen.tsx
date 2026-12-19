@@ -1,0 +1,134 @@
+import { useState } from 'react';
+import type { Nav } from '../nav';
+import { usePlace } from '../hooks';
+import { changeStatus, deletePlace } from '../db';
+import { StatusBadge } from '../components/PlaceRow';
+import { STATUSES, type Status } from '../types';
+import { elapsedLabel, formatDate, mapUrl, todayInput } from '../lib/format';
+
+export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
+  const place = usePlace(id);
+  const [visitForm, setVisitForm] = useState<{ date: string; memo: string } | null>(null);
+
+  if (place === undefined) return null;
+  if (place === null) {
+    return (
+      <div className="empty">
+        <p>この場所は見つかりませんでした（削除済みかもしれません）。</p>
+        <button className="btn" onClick={nav.back}>
+          戻る
+        </button>
+      </div>
+    );
+  }
+
+  const onStatus = async (s: Status) => {
+    if (s === '行った') {
+      setVisitForm({ date: place.visitedAt?.slice(0, 10) ?? todayInput(), memo: place.visitMemo });
+      return;
+    }
+    setVisitForm(null);
+    await changeStatus(place.id, s);
+  };
+
+  const onDelete = async () => {
+    if (!window.confirm(`「${place.name}」を削除します。元に戻せません。よろしいですか？`)) return;
+    await deletePlace(place.id);
+    nav.back();
+  };
+
+  return (
+    <>
+      <div className="topbar">
+        <button className="btn ghost" onClick={nav.back}>
+          ← 戻る
+        </button>
+        <button className="btn ghost" onClick={() => nav.openEdit(place.id)}>
+          編集
+        </button>
+      </div>
+
+      <header className="page-head">
+        <h1>{place.name}</h1>
+        <p className="sub">
+          <StatusBadge status={place.status} /> {'★'.repeat(place.desire)} ・ {elapsedLabel(place.createdAt)}
+        </p>
+      </header>
+
+      <dl className="detail">
+        <dt>エリア</dt>
+        <dd>{place.area || '—'}</dd>
+        <dt>カテゴリ</dt>
+        <dd>{place.category}</dd>
+        <dt>タグ</dt>
+        <dd>{place.tags.length ? place.tags.join('・') : '—'}</dd>
+        <dt>メモ</dt>
+        <dd className="pre">{place.memo || '—'}</dd>
+        {(place.status === '行った' || place.status === 'また行きたい') && (
+          <>
+            <dt>行った日</dt>
+            <dd>{formatDate(place.visitedAt) || '—'}</dd>
+            <dt>感想</dt>
+            <dd className="pre">{place.visitMemo || '—'}</dd>
+          </>
+        )}
+      </dl>
+
+      <div className="link-buttons">
+        {place.url && (
+          <a className="btn" href={place.url} target="_blank" rel="noopener noreferrer">
+            元のページを開く
+          </a>
+        )}
+        <a className="btn" href={mapUrl(place.name, place.area)} target="_blank" rel="noopener noreferrer">
+          地図で開く
+        </a>
+      </div>
+
+      <section>
+        <h2>状態を変える</h2>
+        <div className="chips">
+          {STATUSES.map((s) => (
+            <button key={s} className={'chip' + (place.status === s ? ' on' : '')} onClick={() => onStatus(s)} aria-pressed={place.status === s}>
+              {s}
+            </button>
+          ))}
+        </div>
+
+        {visitForm && (
+          <form
+            className="visit-form"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await changeStatus(place.id, '行った', { visitedAt: visitForm.date, visitMemo: visitForm.memo });
+              setVisitForm(null);
+            }}
+          >
+            <label className="field">
+              <span className="label">行った日</span>
+              <input type="date" value={visitForm.date} required onChange={(e) => setVisitForm({ ...visitForm, date: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="label">感想メモ</span>
+              <textarea rows={3} value={visitForm.memo} onChange={(e) => setVisitForm({ ...visitForm, memo: e.target.value })} />
+            </label>
+            <div className="form-actions">
+              <button type="button" className="btn" onClick={() => setVisitForm(null)}>
+                やめる
+              </button>
+              <button type="submit" className="btn primary">
+                「行った」にする
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      <div className="danger-zone">
+        <button className="btn danger" onClick={onDelete}>
+          削除する
+        </button>
+      </div>
+    </>
+  );
+}

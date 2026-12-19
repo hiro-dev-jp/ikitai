@@ -1,0 +1,42 @@
+export const CATEGORIES = ['グルメ', 'カフェ', '公園', '室内遊び', '観光', '買い物', 'その他'] as const;
+export const TAGS = ['雨の日OK', '駐車場あり', '子連れOK', 'ベビーカー可', '予約必要', '屋外', '無料'] as const;
+export const STATUSES = ['行きたい', '行った', 'また行きたい', '見送り'] as const;
+
+export type Category = (typeof CATEGORIES)[number];
+export type Tag = (typeof TAGS)[number];
+export type Status = (typeof STATUSES)[number];
+export type Desire = 1 | 2 | 3;
+
+export interface Place {
+  id: string;
+  name: string;
+  url: string;
+  area: string;
+  category: Category;
+  tags: Tag[];
+  desire: Desire;
+  memo: string;
+  status: Status;
+  visitedAt: string | null;
+  visitMemo: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSuggestedAt: string | null;
+}
+
+/** 登録・編集フォームで人が入力する項目 */
+export type PlaceDraft = Pick<Place, 'name' | 'url' | 'area' | 'category' | 'tags' | 'desire' | 'memo'>;
+
+export const emptyDraft = (): PlaceDraft => ({
+  name: '',
+  url: '',
+  area: '',
+  category: 'その他',
+  tags: [],
+  desire: 2,
+  memo: '',
+});
+
+export const isCategory = (v: unknown): v is Category => CATEGORIES.includes(v as Category);
+export const isTag = (v: unknown): v is Tag => TAGS.includes(v as Tag);
+export const isStatus = (v: unknown): v is Status => STATUSES.includes(v as Status);
