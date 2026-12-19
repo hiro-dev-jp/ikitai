@@ -376,3 +376,86 @@ textarea:focus {
   background: #e6f4ea;
   color: #2f6b43;
 }
+
+/* ---- 登録: 入口の切り替え ---- */
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+.segmented button {
+  flex: 1;
+  min-height: var(--tap);
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  color: var(--accent-dark);
+}
+.segmented button.on {
+  background: var(--card);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* ---- 登録: AIブリッジ・URL ---- */
+.bridge,
+.bridge-review {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.howto {
+  margin: 0;
+  padding: 14px 14px 14px 34px;
+  background: var(--card);
+  border-radius: var(--radius);
+}
+.howto li + li {
+  margin-top: 4px;
+}
+.note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 0.95rem;
+}
+ul.note {
+  padding-left: 32px;
+}
+.note.warn {
+  background: #fff6db;
+  border: 1px solid #f3dc8e;
+}
+.progress {
+  margin: 0;
+  font-weight: 700;
+}
+.prompt-box summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--accent-dark);
+}
+.prompt-box pre {
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+  background: var(--card);
+  padding: 12px;
+  border-radius: 10px;
+  user-select: all;
+}
+.error-box {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: #fdeaea;
+  color: #8a2f2f;
+}
+.error-box p {
+  margin: 0 0 6px;
+}
