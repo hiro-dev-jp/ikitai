@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Nav } from '../nav';
 import { useAreas, usePlaces } from '../hooks';
 import { PlaceRow } from '../components/PlaceRow';
+import { BackupPanel } from '../components/BackupPanel';
 import { CATEGORIES, STATUSES, TAGS, type Category, type Status, type Tag } from '../types';
 import { activeFilterCount, defaultFilter, filterPlaces, type SortKey, type StockFilter } from '../lib/filter';
 
@@ -137,6 +138,9 @@ export function StockScreen({ nav }: { nav: Nav }) {
           )}
         </>
       )}
+
+      {/* 設定は隅に小さく。登録0件でも新しい端末で復元できるよう常に出す */}
+      <BackupPanel />
     </>
   );
 }

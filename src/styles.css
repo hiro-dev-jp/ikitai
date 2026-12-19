@@ -542,3 +542,26 @@ ul.note {
   font-size: 0.95rem;
   color: var(--accent-dark);
 }
+
+/* ---- 設定（バックアップ） ---- */
+.settings {
+  margin-top: 32px;
+  color: var(--muted);
+}
+.settings summary {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text);
+}
+.file-btn input {
+  display: none;
+}
