@@ -37,7 +37,10 @@ describe('filterPlaces', () => {
     expect(run({ keyword: '湖畔' })).toEqual(['b']);
     expect(run({ keyword: 'ランチ' })).toEqual(['a']);
   });
-  it('空白区切りは AND', () => expect(run({ keyword: '駅前 公園' })).toEqual(['c']));
+  it('前後の空白は無視し、文字列そのままで探す', () => {
+    expect(run({ keyword: ' 食堂 ' })).toEqual(['a']);
+    expect(run({ keyword: '駅前 公園' })).toEqual([]);
+  });
 
   it('カテゴリ・エリア・状態で絞る', () => {
     expect(run({ category: 'グルメ' })).toEqual(['a']);

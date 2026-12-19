@@ -42,7 +42,7 @@ export function StockScreen({ nav }: { nav: Nav }) {
       <header className="page-head">
         <h1>ストック</h1>
         <p className="sub">
-          {shown.length === places.length ? `${places.length}件` : `${places.length}件中 ${shown.length}件`}
+          {shown.length === places.length ? `${places.length}件` : `${places.length}件中 ${shown.length}件`}・{SORTS.find((s) => s.key === f.sort)?.label}
         </p>
       </header>
 
@@ -81,6 +81,8 @@ export function StockScreen({ nav }: { nav: Nav }) {
                     {areas.map((a) => (
                       <option key={a}>{a}</option>
                     ))}
+                    {/* 選んでいたエリアの場所がなくなっても、何で絞っているか分かるよう残す */}
+                    {f.area && !areas.includes(f.area) && <option value={f.area}>{f.area}（該当なし）</option>}
                   </select>
                 </label>
                 <label>

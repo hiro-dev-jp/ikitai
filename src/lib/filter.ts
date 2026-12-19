@@ -15,17 +15,14 @@ export const defaultFilter = (): StockFilter => ({ keyword: '', category: '', ar
 
 /** 一覧の検索・絞り込み・並び替え（元の配列は変えない） */
 export function filterPlaces(places: Place[], f: StockFilter): Place[] {
-  // 空白区切りの語をすべて含むもの（場所名・エリア・メモのどれかに）
-  const words = f.keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  // 入力した文字列をそのまま含むもの（場所名・エリア・メモのどれか）
+  const keyword = f.keyword.trim().toLowerCase();
   const result = places.filter((p) => {
     if (f.category && p.category !== f.category) return false;
     if (f.area && p.area !== f.area) return false;
     if (f.status && p.status !== f.status) return false;
     if (!f.tags.every((t) => p.tags.includes(t))) return false;
-    if (words.length) {
-      const hay = `${p.name}\n${p.area}\n${p.memo}`.toLowerCase();
-      if (!words.every((w) => hay.includes(w))) return false;
-    }
+    if (keyword && ![p.name, p.area, p.memo].some((s) => s.toLowerCase().includes(keyword))) return false;
     return true;
   });
 
