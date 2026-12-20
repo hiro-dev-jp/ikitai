@@ -4,6 +4,8 @@ import { CATEGORIES, TAGS } from '../src/types';
 export const AI_MODELS = {
   /** 文章から抽出するモデル（JSON スキーマで出力を固定できるもの） */
   text: '@cf/google/gemma-4-26b-a4b-it',
+  /** スクリーンショットから抽出するモデル。gemma-4 は画像も読めるので同じモデルにして、管理を単純にする（ライセンスは Apache 2.0） */
+  vision: '@cf/google/gemma-4-26b-a4b-it',
 } as const;
 
 /** 文章モデルに付け足す指定（モデルごとに違うので、モデルを替えたらここも見直す）。
@@ -12,6 +14,8 @@ export const AI_TEXT_EXTRA = { chat_template_kwargs: { enable_thinking: false } 
 
 /** 1人1日の上限回数（日本時間の日付で数える） */
 export const DAILY_EXTRACT_LIMIT = 30;
+/** 画像の上限（バイト）。画面側で長辺 1,600px・JPEG に縮めてから送る */
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /** 文章の上限文字数 */
 export const MAX_TEXT_LENGTH = 8000;
 /** AI の返事を待つ上限（ミリ秒） */

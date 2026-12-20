@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearKeyCache } from './auth';
-import { AI_MODELS, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, MAX_TEXT_LENGTH } from './aiConfig';
+import { AI_MODELS, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, MAX_IMAGE_BYTES, MAX_TEXT_LENGTH } from './aiConfig';
 import type { Env } from './env';
 import { MAX_BODY_BYTES, jstDate } from './extract';
 import type { Fetcher } from './fetchPage';
@@ -79,8 +79,9 @@ describe('/api/extract: 認証と入力', () => {
     expect(await call({ text: 123 })).toMatchObject({ status: 400, body: { error: 'invalid_input' } });
     expect(await call({ text: '   ' })).toMatchObject({ status: 400, body: { error: 'text_empty' } });
     expect(await call({ text: 'あ'.repeat(MAX_TEXT_LENGTH + 1) })).toMatchObject({ status: 400, body: { error: 'text_too_long' } });
-    // 画像はステップ4で対応する
-    expect(await call({ image: 'data:image/jpeg;base64,AAAA' })).toMatchObject({ status: 400, body: { error: 'unsupported_input' } });
+    expect(await call({ image: 'data:text/plain;base64,AAAA' })).toMatchObject({ status: 400, body: { error: 'invalid_image' } });
+    expect(await call({ image: 'https://example.com/a.jpg' })).toMatchObject({ status: 400, body: { error: 'invalid_image' } });
+    expect(await call({ image: 123 })).toMatchObject({ status: 400, body: { error: 'invalid_image' } });
     expect(calls).toHaveLength(0);
   });
 
@@ -309,7 +310,7 @@ describe('/api/extract: 1日の利用回数', () => {
   it('入力の誤りは回数に数えない', async () => {
     const { call, usage } = await setup();
     await call({ text: '' });
-    await call({ image: 'data:image/jpeg;base64,AAAA' });
+    await call({ image: 'data:text/plain;base64,AAAA' });
     expect(await usage()).toHaveLength(0);
   });
 
@@ -356,5 +357,70 @@ describe('/api/extract: URL 入力', () => {
     expect(await call({ url: 'ftp://example.com/' })).toMatchObject({ status: 400, body: { error: 'invalid_url' } });
     expect(await call({ url: '' })).toMatchObject({ status: 400, body: { error: 'invalid_url' } });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('/api/extract: 画像入力', () => {
+  /** 先頭が JPEG（PNG・WebP）の印になっている、ちょうど n バイトの画像データ */
+  const bytes = (n: number, type: 'jpeg' | 'png' | 'webp' = 'jpeg') => {
+    const b = Buffer.alloc(n, 0x41);
+    const head = type === 'jpeg' ? [0xff, 0xd8, 0xff, 0xe0] : type === 'png' ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] : [...Buffer.from('RIFF'), 0, 0, 0, 0, ...Buffer.from('WEBP')];
+    Buffer.from(head).copy(b);
+    return b;
+  };
+  const shot = (n = 3000, type: 'jpeg' | 'png' | 'webp' = 'jpeg') => `data:image/${type};base64,${bytes(n, type).toString('base64')}`;
+
+  it('画像はビジョンモデルに、文字の指示と一緒に image_url で渡す', async () => {
+    const { call, calls, usage } = await setup(replyWith({ places: [{ name: 'しずく水族館', area: '', category: '観光', tags: ['雨の日OK'], memo: '', url: '', confidence: { name: '高', area: '低', category: '中', tags: '中' } }] }));
+    const img = shot();
+    const r = await call({ image: img });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject([{ name: 'しずく水族館' }]);
+    expect(calls[0].model).toBe(AI_MODELS.vision);
+    const content = (calls[0].inputs.messages as { content: unknown }[])[1].content as { type: string; image_url?: { url: string } }[];
+    expect(content.map((c) => c.type)).toEqual(['text', 'image_url']);
+    expect(content[1].image_url?.url).toBe(img);
+    expect(await usage()).toEqual([{ date: '2026-12-20', count: 1 }]);
+  });
+
+  it('PNG・WebP も受け付ける', async () => {
+    const { call } = await setup();
+    expect((await call({ image: shot(3000, 'png') })).status).toBe(200);
+    expect((await call({ image: shot(3001, 'webp') })).status).toBe(200);
+  });
+
+  it(`ちょうど ${MAX_IMAGE_BYTES / 1024 / 1024}MB は受け付け、1バイトでも超えれば 413 image_too_large（AI を呼ばない）`, async () => {
+    const { call, calls } = await setup();
+    expect((await call({ image: shot(MAX_IMAGE_BYTES) })).status).toBe(200);
+    expect((await call({ image: shot(MAX_IMAGE_BYTES - 1) })).status).toBe(200); // 末尾が = 1つ
+    expect(await call({ image: shot(MAX_IMAGE_BYTES + 1) })).toMatchObject({ status: 413, body: { error: 'image_too_large' } });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('base64 として正しくない・中身が宣言と違う画像は 400 invalid_image（回数に数えない）', async () => {
+    const { call, calls, usage } = await setup();
+    for (const image of [
+      'data:image/jpeg;base64,A==',
+      'data:image/jpeg;base64,AAAAAAAAAAAAAAAAAAAAAAA', // 4 の倍数でない
+      `data:image/jpeg;base64,${Buffer.alloc(300, 0x41).toString('base64')}`, // 画像の印がない
+      `data:image/png;base64,${bytes(300).toString('base64')}`, // PNG と言って中身は JPEG
+      'data:image/jpeg;base64,AA=A' + 'A'.repeat(40),
+    ]) {
+      expect(await call({ image })).toMatchObject({ status: 400, body: { error: 'invalid_image' } });
+    }
+    expect(calls).toHaveLength(0);
+    expect(await usage()).toHaveLength(0);
+  });
+
+  it('ログに画像のデータを出さない（例外の文に画像が入っていても）', async () => {
+    const logged: unknown[] = [];
+    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(...a));
+    const img = shot(600);
+    const data = img.slice(img.indexOf(',') + 1, img.indexOf(',') + 60);
+    const { call } = await setup(async (_m, inputs) => {
+      throw new Error(`model failed: ${JSON.stringify(inputs)}`);
+    });
+    await call({ image: img });
+    expect(logged.map((x) => (x instanceof Error ? `${x.message}${x.stack}` : String(x))).join('\n')).not.toContain(data);
   });
 });

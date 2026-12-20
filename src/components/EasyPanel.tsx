@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { parseBridgeJson } from '../extract/bridge';
 import { onlyUrl } from '../lib/url';
+import { SourceTooLarge, shrinkImage } from '../lib/image';
 import { addPlace } from '../db';
 import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
 import type { PlaceDraft } from '../types';
@@ -15,7 +16,8 @@ export const EASY_MAX_TEXT = 8000;
 type Failure = { message: string };
 
 /**
- * かんたん登録: 投稿文を貼って「読み取る」→ 1件ずつ確認して保存。
+ * かんたん登録: 投稿文・URL を貼るか、スクリーンショットを選んで「読み取る」→ 1件ずつ確認して保存。
+ * 画像は縮めて送り、読み取りにだけ使う（保存しない。ログインし直す下書きにも入れない）。
  * 読み取り結果は自動では保存しない。失敗しても貼った文は消さず、手入力へ移れるようにする。
  */
 export function EasyPanel({ onManual, active }: { onManual: (text: string) => void; active: boolean }) {
@@ -23,6 +25,11 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
   const [restored] = useState(() => takeDraft(EASY_DRAFT_KEY, isSavedBridge));
   const [text, setText] = useState(restored?.text ?? '');
   const [busy, setBusy] = useState(false);
+  // 選んだスクリーンショット（縮めた data URL）。画像があるときは画像から読み取る
+  const [image, setImage] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [review, setReview] = useState<Review | null>(restored?.review ? withOpIds(restored.review) : null);
   const [summary, setSummary] = useState<{ saved: number; skipped: number } | null>(null);
@@ -47,20 +54,43 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
   });
 
   const tooLong = text.length > EASY_MAX_TEXT;
+  const canRead = !busy && !preparing && (image !== null || (!!text.trim() && !tooLong));
+
+  const pickImage = async (file: File | undefined) => {
+    if (fileInput.current) fileInput.current.value = ''; // 同じ画像を選び直せるように
+    if (!file) return;
+    setImageError('');
+    setFailure(null);
+    setPreparing(true);
+    try {
+      setImage(await shrinkImage(file));
+    } catch (e) {
+      setImage(null);
+      setImageError(
+        e instanceof SourceTooLarge
+          ? '画像が大きすぎます。スクリーンショットを撮り直すか、必要な部分だけに切り抜いてから選んでください。'
+          : 'この画像は読み込めませんでした。別のスクリーンショット（JPEG・PNG）を選んでください。',
+      );
+    } finally {
+      setPreparing(false);
+    }
+  };
 
   const read = async () => {
-    if (busy || !text.trim() || tooLong) return;
+    if (!canRead) return;
     const s = ++session.current;
     setBusy(true);
     setFailure(null);
     setSummary(null);
     try {
-      const url = onlyUrl(text);
-      const raw = await api.extract(url ? { url } : { text });
+      const url = image ? null : onlyUrl(text);
+      const raw = await api.extract(image ? { image } : url ? { url } : { text });
       if (s !== session.current) return;
       if (raw.length === 0) {
         setFailure({
-          message: url
+          message: image
+            ? 'この画像から場所の情報が見つかりませんでした。お店の名前が写った画像を選ぶか、「画像を外す」を押して投稿文を貼ってください。'
+            : url
             ? 'このページから場所の情報が見つかりませんでした。投稿やページの本文をコピーして、URL の代わりに貼ってください。'
             : '場所の情報が見つかりませんでした。お店や施設の名前が入った文を貼るか、手入力で登録してください。',
         });
@@ -90,6 +120,7 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
       setReview(null);
       setSummary({ saved: n.saved, skipped: n.skipped });
       setText('');
+      setImage(null);
     } else {
       setReview(n.next);
     }
@@ -124,7 +155,7 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
         </p>
       )}
 
-      <p className="lead">SNSの投稿文やお店の紹介文、またはお店のページのURLを貼って「読み取る」を押すと、登録の欄が自動で埋まります。保存する前に確認できます。</p>
+      <p className="lead">SNSの投稿文やお店の紹介文、お店のページのURLを貼るか、スクリーンショットを選んで「読み取る」を押すと、登録の欄が自動で埋まります。保存する前に確認できます。</p>
 
       <label className="field">
         <span className="label">投稿文かURLを貼り付け</span>
@@ -142,19 +173,49 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
         {text.length.toLocaleString()} / {EASY_MAX_TEXT.toLocaleString()}文字{tooLong && '（長すぎます。場所の部分だけにしてください）'}
       </p>
 
-      <button className="btn primary big" onClick={read} disabled={busy || !text.trim() || tooLong}>
+      <div className="shot">
+        {image ? (
+          <>
+            <img src={image} alt="選んだスクリーンショット" />
+            <button className="btn" onClick={() => setImage(null)} disabled={busy}>
+              画像を外す
+            </button>
+            {text.trim() && <p className="note">画像から読み取ります（上の欄の文は使いません）。</p>}
+          </>
+        ) : (
+          <button className="btn" onClick={() => fileInput.current?.click()} disabled={busy || preparing}>
+            {preparing ? '画像を準備中…' : 'スクリーンショットを選ぶ'}
+          </button>
+        )}
+        <input ref={fileInput} type="file" accept="image/*" hidden onChange={(e) => void pickImage(e.target.files?.[0])} />
+        <p className="note">画像は読み取りにだけ使い、保存しません。家族の顔や自宅が写る画像は選ばないでください。</p>
+        <p className="sr-only" role="status">
+          {preparing ? '画像を準備しています。' : image ? '画像を選びました。「読み取る」を押してください。' : ''}
+        </p>
+        {imageError && (
+          <p className="error" role="alert">
+            {imageError}
+          </p>
+        )}
+      </div>
+
+      <button className="btn primary big" onClick={read} disabled={!canRead}>
         {busy ? '読み取り中…' : '読み取る'}
       </button>
       {busy && (
         <p className="note" role="status">
-          {onlyUrl(text) ? 'ページを開いて、AIが読み取っています。20秒ほどかかることがあります。' : 'AIが読み取っています。10秒ほどかかります。'}
+          {image
+            ? 'AIが画像を読み取っています。20秒ほどかかることがあります。'
+            : onlyUrl(text)
+              ? 'ページを開いて、AIが読み取っています。20秒ほどかかることがあります。'
+              : 'AIが読み取っています。10秒ほどかかります。'}
         </p>
       )}
 
       {failure && (
         <div className="error-box" role="alert">
           <p>{failure.message}</p>
-          <p>貼った文はこのまま残っています。</p>
+          <p>{image ? '選んだ画像と貼った文はこのまま残っています。' : '貼った文はこのまま残っています。'}</p>
           <button className="btn" onClick={() => onManual(text)}>
             手入力に切り替える
           </button>

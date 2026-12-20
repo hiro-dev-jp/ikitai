@@ -1,5 +1,5 @@
 import { extractJson, sanitizeExtracted } from '../src/extract/bridge';
-import { AI_MAX_OUTPUT_TOKENS, AI_MODELS, AI_TEXT_EXTRA, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, EXTRACT_SCHEMA, EXTRACT_SYSTEM_PROMPT, MAX_TEXT_LENGTH } from './aiConfig';
+import { AI_MAX_OUTPUT_TOKENS, AI_MODELS, AI_TEXT_EXTRA, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, EXTRACT_SCHEMA, EXTRACT_SYSTEM_PROMPT, MAX_IMAGE_BYTES, MAX_TEXT_LENGTH } from './aiConfig';
 import type { Env } from './env';
 import { error, json } from './http';
 import { fetchPage, type Fetcher } from './fetchPage';
@@ -13,7 +13,32 @@ export function jstDate(now: Date): string {
   return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-type Input = { kind: 'text'; text: string } | { kind: 'url'; url: string };
+type Input = { kind: 'text'; text: string } | { kind: 'url'; url: string } | { kind: 'image'; dataUrl: string };
+
+const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]*={0,2})$/;
+/** base64 の長さから元のバイト数を出す */
+export const base64Bytes = (b64: string) => (b64.length / 4) * 3 - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+
+/** 画像の data URL を確かめる。base64 として正しい形で、中身の先頭が宣言どおりの画像形式であること */
+export function checkImage(dataUrl: unknown): 'ok' | 'invalid' | 'too_large' {
+  const m = typeof dataUrl === 'string' ? IMAGE_RE.exec(dataUrl) : null;
+  if (!m) return 'invalid';
+  const [, type, b64] = m;
+  if (b64.length < 16 || b64.length % 4 !== 0) return 'invalid';
+  if (base64Bytes(b64) > MAX_IMAGE_BYTES) return 'too_large';
+  let head: number[];
+  try {
+    head = [...atob(b64.slice(0, 16))].map((c) => c.charCodeAt(0));
+  } catch {
+    return 'invalid';
+  }
+  const ascii = (from: number, to: number) => String.fromCharCode(...head.slice(from, to));
+  const ok =
+    (type === 'jpeg' && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (type === 'png' && head[0] === 0x89 && ascii(1, 4) === 'PNG') ||
+    (type === 'webp' && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP');
+  return ok ? 'ok' : 'invalid';
+}
 
 function readInput(body: unknown): Input | Response {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -26,7 +51,12 @@ function readInput(body: unknown): Input | Response {
     if (typeof b.url !== 'string' || !b.url.trim()) return error(400, 'invalid_url', 'URLの形が正しくありません。');
     return { kind: 'url', url: b.url.trim() };
   }
-  if (given[0] !== 'text') return error(400, 'unsupported_input', 'この読み取り方法にはまだ対応していません。文章を貼ってください。');
+  if (given[0] === 'image') {
+    const check = checkImage(b.image);
+    if (check === 'invalid') return error(400, 'invalid_image', '画像の形式が違います。JPEG・PNG・WebP の画像を選んでください。');
+    if (check === 'too_large') return error(413, 'image_too_large', '画像が大きすぎます。2MB 以下にしてください。');
+    return { kind: 'image', dataUrl: b.image as string };
+  }
   if (typeof b.text !== 'string') return error(400, 'invalid_input', '文章は文字で送ってください。');
   const text = b.text.trim();
   if (!text) return error(400, 'text_empty', '読み取る文章が空です。');
@@ -95,8 +125,8 @@ const URL_UNREADABLE =
 
 const STATUS = { ai_timeout: 504, ai_quota: 503, ai_error: 502, ai_bad_output: 502 } as const;
 
-/** 受け付ける本文の上限（バイト）。文章 8,000 文字（UTF-8 で最大 4 バイト/文字）に JSON の分を足した大きさ */
-export const MAX_BODY_BYTES = 40 * 1024;
+/** 受け付ける本文の上限（バイト）。画像 2MB を base64 にした大きさ（約 2.7MB）に JSON の分を足した大きさ。文章・URL はこの中で別に上限を確かめる */
+export const MAX_BODY_BYTES = 3 * 1024 * 1024;
 
 class TooLarge extends Error {}
 
@@ -142,7 +172,7 @@ async function extract(env: Env, request: Request, email: string, now: Date, fet
   try {
     body = JSON.parse(await readBodyLimited(request, MAX_BODY_BYTES));
   } catch (e) {
-    if (e instanceof TooLarge) return error(413, 'too_large', '送られた内容が大きすぎます。文章は8,000文字以内にしてください。');
+    if (e instanceof TooLarge) return error(413, 'too_large', '送られた内容が大きすぎます。文章は8,000文字以内、画像は2MB以下にしてください。');
     return error(400, 'invalid_input', '送られた内容の形式が違います。');
   }
   const input = readInput(body);
@@ -151,7 +181,8 @@ async function extract(env: Env, request: Request, email: string, now: Date, fet
   if (!env.AI) return error(500, 'not_configured', 'AIの読み取りが設定されていません。手入力で登録してください。');
 
   // URL のときは、先にページを取って材料にする（取れなければ AI を呼ばないので、回数にも数えない）
-  let material: string;
+  let material: string | { type: string; text?: string; image_url?: { url: string } }[];
+  let model: string = AI_MODELS.text;
   let pageUrl = '';
   if (input.kind === 'url') {
     const page = await fetchPage(input.url, fetcher);
@@ -162,6 +193,12 @@ async function extract(env: Env, request: Request, email: string, now: Date, fet
     }
     material = `次のウェブページの内容から抽出してください。\n\n${page.material}`;
     pageUrl = page.url;
+  } else if (input.kind === 'image') {
+    material = [
+      { type: 'text', text: '次の画像（SNS の投稿やお店のページのスクリーンショット）に写っている文字から抽出してください。' },
+      { type: 'image_url', image_url: { url: input.dataUrl } },
+    ];
+    model = AI_MODELS.vision;
   } else {
     material = `次の投稿文から抽出してください。\n\n${input.text}`;
   }
@@ -173,7 +210,7 @@ async function extract(env: Env, request: Request, email: string, now: Date, fet
   let res: unknown;
   try {
     res = await withTimeout(
-      env.AI.run(AI_MODELS.text as Parameters<Ai['run']>[0], {
+      env.AI.run(model as Parameters<Ai['run']>[0], {
         messages: [
           { role: 'system', content: EXTRACT_SYSTEM_PROMPT },
           { role: 'user', content: material },
