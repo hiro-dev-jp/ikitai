@@ -2,3 +2,9 @@ node_modules/
 dist/
 dev-dist/
 *.log
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
