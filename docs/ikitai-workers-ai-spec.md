@@ -52,10 +52,15 @@
 
 ### 2.5 モデル
 
-- テキスト: JSONモード対応モデルを使う（候補: `@cf/meta/llama-3.1-8b-instruct-fast`）
-  - `response_format` のJSONスキーマで出力を固定する
-  - 実装時に `wrangler ai models list` で現行カタログを確認し、日本語の抽出品質で選ぶ
-- 画像: ビジョンモデル（候補: `@cf/meta/llama-3.2-11b-vision-instruct`。ライセンス条件を確認し、合わなければ `@cf/llava-hf/llava-1.5-7b-hf` 等）
+- 第一候補: `@cf/google/gemma-4-26b-a4b-it`（Vision・Function calling対応、Zero data retention）
+  - テキストとスクリーンショットを同じモデルで扱える可能性があるため、実装とモデル管理が単純になる
+- テキスト対抗候補: `@cf/zai-org/glm-4.7-flash`（100以上の言語に対応、Function calling対応、Zero data retention）
+- 予備候補: `@cf/meta/llama-3.1-8b-instruct-fast` 等のJSONモード対応モデル
+- `response_format` のJSONスキーマが候補モデルで使えるかは実装時に公式ドキュメントと実測で確認し、
+  使えない場合はFunction callingまたはサーバー側の厳格なJSON検証で代替する
+- 実装時に `wrangler ai models list` で現行カタログを確認し、日本語の抽出品質とNeurons消費で選ぶ
+  - テキスト抽出の概算は約19〜22 Neurons/回（入力1,500＋出力300トークン想定）。画像の消費は実測する
+  - 両候補ともReasoning対応のため、出力上限を小さくし推論出力を抑える設定があるか確認する
 - モデル名は設定値として1か所にまとめ、差し替えやすくする
 
 ## 3. 非目標
