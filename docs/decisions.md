@@ -236,3 +236,30 @@
 | URL の掲載と noindex | 対応不要 | Access で保護済みのため掲載してよい。noindex は案内ページの検索除外として妥当 |
 | 前の版のデータが自動では引き継がれないことを明記したほうがよい | 対応 | 案内ページの注記に「家族共有版へ自動では引き継がれず」を追加 |
 | 手動実行でも main 以外のブランチから公開できる。権限が build ジョブにも付いている | 対応 | ジョブに `if: github.ref == 'refs/heads/main'` を付け、`pages: write`・`id-token: write` は deploy ジョブだけに付けた |
+
+# Phase 3: Workers AI 抽出（仕様 v3.0）
+
+## ステップ1: テキスト抽出 API（2026-12-20）
+
+- `POST /api/extract`（今は `text` だけ。`url`・`image` は `unsupported_input`）。Access の確認は既存 API と同じ入口（router）で行う
+- モデル名・指示文・JSON スキーマ・上限値は `server/aiConfig.ts` の1か所にまとめた
+- モデルは仮に `@cf/google/gemma-4-26b-a4b-it`。2026-12-20 に `wrangler ai models list` で確認したところ、仕様の候補 `@cf/meta/llama-3.1-8b-instruct-fast` は今のカタログになかった。JSON スキーマで出力を固定できて画像にも対応し、入出力の単価がいちばん安いものを選んだ。最終的な選定はステップ5の実測で決めて、利用者に確認する
+  - gemma-4 は既定で「考える過程（reasoning）」を長く出し、出力上限（2,048トークン）に達して答え（content）が空になった。`chat_template_kwargs.enable_thinking=false` で止めると、架空の投稿文で約6秒、2件に正しく分かれた
+- JSON スキーマは配列を直接受けないモデルがあるため `{ "places": [...] }` で受け、API は AIブリッジと同じ配列で返す
+- サーバー側の整形は `src/extract/bridge.ts` の `sanitizeExtracted`（既存パーサと同じ `isCategory`・`isTag` を使う）。画面は返った配列を既存の `parseBridgeJson` に通して、既存の一括確認 UI に流す（ステップ2）
+- `normalizeUrl` は Dexie を読み込む `src/db.ts` から `src/lib/url.ts` に移し、サーバーからも使えるようにした
+- 利用回数は `extract_usage`（email, date, count）に回数だけ記録。日付は日本時間。`INSERT ... ON CONFLICT DO UPDATE ... WHERE count < 30 RETURNING` の1文で数えるので、同時に押されても30回を超えない。入力の誤り・設定なしは数えず、AI を呼んだ分は失敗しても数える
+- エラーコード: 400 `invalid_input`／`text_empty`／`text_too_long`／`unsupported_input`、413 `too_large`、429 `daily_limit`、503 `ai_quota`（Workers AI のエラー 4006＝無料枠を使い切った）、504 `ai_timeout`（30秒）、502 `ai_error`／`ai_bad_output`、500 `not_configured`（AI のバインディングなし）・`server_error`
+- 入力本文・画像・抽出結果はログにも DB にも残さない。console にはエラーコードだけを出す
+- バインディングは `wrangler.toml` の `[ai]` と `[env.preview.ai]`。この Pages プロジェクトは wrangler.toml で設定を管理しているので、ダッシュボードではなくファイルで本番・プレビューの両方に設定する
+
+### ステップ1 Codex レビュー対応
+
+| 指摘 | 対応 | 理由・方法 |
+|---|---|---|
+| 8,000文字の確認の前に本文全体を読み込むので、巨大な本文でメモリを使い、回数にも数えられない（中） | 対応 | 本文を 40KB まで読み、超えたらその時点で読むのをやめて 413 `too_large`。Content-Length がなくても止まる。4バイト文字だけの 8,000 文字は収まることをテスト |
+| 日付を本文の受信前の時刻で決めるので、0時をまたいで受信が続くと前日に数える（中） | 見送り | 起きるのは本文の受信中に0時をまたいだときだけで、ずれても1回分が前日に数えられるだけ。40KB 上限の今は受信が一瞬で終わるため、仕組みを増やさない |
+| 空でない配列から1件も読めなくても 200 の空配列になり、「場所なし」と区別できない（中） | 対応 | その場合は `null` を返し、API は 502 `ai_bad_output` にした |
+| 文字でない値・長すぎる値を直しても確からしさが「高」のままで、確認フォームで要確認にならない（中） | 対応 | 直した項目は確からしさ「低」にする。`parseBridgeJson` に通して要確認になることまでテスト |
+| 21件以上を黙って20件に切り捨てる（中） | 対応 | 件数の上限をやめた（出力トークンの上限があるので件数は自然に限られる）。21件のテストを追加 |
+| 同時実行・AI 失敗時の回数、router の外側の catch のログを検証していない（低） | 対応 | 残り1回で5件同時に送って AI が1回だけ呼ばれるテスト、AI の失敗も数えるテストを追加。抽出 API の中で起きた例外は外へ投げず、コードと例外の種類だけをログに出すようにし、D1 の失敗時にも入力がログに出ないことをテスト |

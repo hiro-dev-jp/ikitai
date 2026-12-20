@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 type Param = string | number | null;
@@ -7,7 +7,9 @@ type Param = string | number | null;
 export function createTestD1(): D1Database {
   const db = new DatabaseSync(':memory:');
   // テストはリポジトリのルートで実行する（npm test）
-  db.exec(readFileSync('migrations/0001_init.sql', 'utf8'));
+  for (const f of readdirSync('migrations').filter((n) => n.endsWith('.sql')).sort()) {
+    db.exec(readFileSync(`migrations/${f}`, 'utf8'));
+  }
 
   class Stmt {
     constructor(

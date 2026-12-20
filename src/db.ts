@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { PlaceDraft, RemotePlace, Status } from './types';
 import { api, ApiError, type EditableFields } from './api';
 import { isLive, mergeRemote, type CachedPlace } from './merge';
+import { normalizeUrl } from './lib/url';
 
 export type { CachedPlace } from './merge';
 
@@ -30,18 +31,7 @@ export async function livePlaces(): Promise<CachedPlace[]> {
   return (await db.places.toArray()).filter(isLive);
 }
 
-/** URL を正規化する。スキームがなければ https:// を補い、http(s) 以外は空にする */
-export function normalizeUrl(raw: string): string {
-  const s = raw.trim();
-  if (!s) return '';
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`;
-  try {
-    const u = new URL(withScheme);
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : '';
-  } catch {
-    return '';
-  }
-}
+export { normalizeUrl } from './lib/url';
 
 /** 保存前の整形（前後の空白除去、URL正規化） */
 export function cleanDraft(draft: PlaceDraft): PlaceDraft {

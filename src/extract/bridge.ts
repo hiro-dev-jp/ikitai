@@ -1,5 +1,5 @@
 import { emptyDraft, isCategory, isTag, type PlaceDraft, type Tag } from '../types';
-import { normalizeUrl } from '../db';
+import { normalizeUrl } from '../lib/url';
 
 /** 確認フォームで「要確認」として目立たせる項目 */
 export type Uncertain = Partial<Record<keyof PlaceDraft, boolean>>;
@@ -152,4 +152,81 @@ export function parseBridgeJson(text: string): BridgeResult {
   // 読めた分は取り込み、読めなかった分は最初の要素の notes で知らせる
   if (errors.length) items[0].notes.unshift(...errors);
   return { ok: true, items };
+}
+
+/** AIブリッジ形式の1件（AIが返す・/api/extract が返す形） */
+export interface BridgeRaw {
+  name: string;
+  area: string;
+  category: string;
+  tags: string[];
+  memo: string;
+  url: string;
+  confidence: { name: Level; area: Level; category: Level; tags: Level };
+}
+type Level = '高' | '中' | '低';
+const isLevel = (v: unknown): v is Level => v === '高' || v === '中' || v === '低';
+
+/** 各項目の長さの上限（AIの出力が暴走したときの保険。超えた分は切って、その項目を「要確認」にする） */
+export const SANITIZE_LIMITS = { name: 200, area: 100, memo: 500, url: 2048 } as const;
+
+/**
+ * AIの出力（配列、または { places: [...] }）を AIブリッジ形式に整える。サーバー側の検証用。
+ * カテゴリ・タグ・確からしさは決まった値だけにする（カテゴリの不正値は「その他」＋確からしさ「低」、
+ * タグの不正値は外して確からしさ「低」、確からしさの不正値は「低」）。文字でない値・長すぎる値を直した項目も「低」。
+ * 場所の項目が何もない要素は捨てる。
+ * 形が読めない、または空でない配列から1件も残らなければ null（「場所なし」の空配列と区別する）。
+ */
+export function sanitizeExtracted(value: unknown): BridgeRaw[] | null {
+  const list = Array.isArray(value)
+    ? value
+    : typeof value === 'object' && value !== null && Array.isArray((value as Record<string, unknown>).places)
+      ? ((value as Record<string, unknown>).places as unknown[])
+      : null;
+  if (!list) return null;
+
+  const out: BridgeRaw[] = [];
+  for (const raw of list) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const r = raw as Record<string, unknown>;
+    const conf = typeof r.confidence === 'object' && r.confidence !== null && !Array.isArray(r.confidence) ? (r.confidence as Record<string, unknown>) : {};
+    const level = (k: string): Level => (isLevel(conf[k]) ? (conf[k] as Level) : '低');
+
+    const confidence = { name: level('name'), area: level('area'), category: level('category'), tags: level('tags') };
+    // 文字でない・長すぎる値は直して、その項目を「低」にする（確認フォームで要確認として目立たせる）
+    const fixed = new Set<string>();
+    const text = (k: 'name' | 'area' | 'memo' | 'url', max: number) => {
+      const v = r[k];
+      if (v !== undefined && v !== null && typeof v !== 'string') fixed.add(k);
+      const s = str(v);
+      if (s.length > max) fixed.add(k);
+      return s.slice(0, max);
+    };
+    const name = text('name', SANITIZE_LIMITS.name);
+    const area = text('area', SANITIZE_LIMITS.area);
+    const memo = text('memo', SANITIZE_LIMITS.memo);
+    const url = normalizeUrl(text('url', SANITIZE_LIMITS.url));
+    if (!name && !area && !memo && !url) continue;
+    if (fixed.has('name')) confidence.name = '低';
+    if (fixed.has('area')) confidence.area = '低';
+
+    const catRaw = str(r.category);
+    const category = isCategory(catRaw) ? catRaw : 'その他';
+    if (!isCategory(catRaw)) confidence.category = '低';
+
+    const rawTags = Array.isArray(r.tags) ? r.tags : [];
+    const tags: Tag[] = [];
+    for (const t of rawTags) {
+      const v = str(t);
+      if (isTag(v)) {
+        if (!tags.includes(v)) tags.push(v);
+      } else confidence.tags = '低';
+    }
+    if (r.tags !== undefined && r.tags !== null && !Array.isArray(r.tags)) confidence.tags = '低';
+    if (!name) confidence.name = '低';
+
+    out.push({ name, area, category, tags, memo, url, confidence });
+  }
+  if (list.length > 0 && out.length === 0) return null;
+  return out;
 }

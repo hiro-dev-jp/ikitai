@@ -1,6 +1,7 @@
 import { authenticate, type KeyFetcher } from './auth';
 import type { Env } from './env';
 import { error } from './http';
+import { handleExtract } from './extract';
 import { createPlace, deletePlace, importBackup, listPlaces, updatePlace } from './places';
 
 export interface ApiDeps {
@@ -40,6 +41,11 @@ export async function handleApi(request: Request, env: Env, deps: ApiDeps = {}):
     }
     if (path === 'import') {
       if (method === 'POST') return await importBackup(db, request, email, now);
+      return error(405, 'method_not_allowed', 'この操作はできません。');
+    }
+    // かんたん登録: 文章から場所の情報を読み取る（Workers AI）。結果は保存せず、確認フォームへ返すだけ
+    if (path === 'extract') {
+      if (method === 'POST') return await handleExtract(env, request, email, now);
       return error(405, 'method_not_allowed', 'この操作はできません。');
     }
     return error(404, 'not_found', 'その API はありません。');
