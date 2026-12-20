@@ -3,6 +3,7 @@ import { clearKeyCache } from './auth';
 import { AI_MODELS, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, MAX_TEXT_LENGTH } from './aiConfig';
 import type { Env } from './env';
 import { MAX_BODY_BYTES, jstDate } from './extract';
+import type { Fetcher } from './fetchPage';
 import { parseBridgeJson } from '../src/extract/bridge';
 import { handleApi } from './router';
 import { createTestD1 } from './testing/d1';
@@ -17,7 +18,7 @@ type AiRun = (model: string, inputs: Record<string, unknown>) => Promise<unknown
 /** choices 形式（OpenAI 互換）で JSON を返す AI のモック */
 const replyWith = (value: unknown): AiRun => async () => ({ choices: [{ message: { role: 'assistant', content: JSON.stringify(value) } }] });
 
-async function setup(run: AiRun | null = replyWith({ places: [] })) {
+async function setup(run: AiRun | null = replyWith({ places: [] }), fetchUrl?: Fetcher) {
   clearKeyCache();
   const access = await createFakeAccess();
   const calls: { model: string; inputs: Record<string, unknown> }[] = [];
@@ -44,7 +45,7 @@ async function setup(run: AiRun | null = replyWith({ places: [] })) {
       headers,
       body: method === 'GET' ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
-    const res = await handleApi(req, env, { now: () => clock, keyFetcher: access.fetcher });
+    const res = await handleApi(req, env, { now: () => clock, keyFetcher: access.fetcher, fetchUrl });
     return { status: res.status, body: (await res.json()) as unknown };
   }
   const usage = async (email = 'family-a@example.com') =>
@@ -78,8 +79,8 @@ describe('/api/extract: 認証と入力', () => {
     expect(await call({ text: 123 })).toMatchObject({ status: 400, body: { error: 'invalid_input' } });
     expect(await call({ text: '   ' })).toMatchObject({ status: 400, body: { error: 'text_empty' } });
     expect(await call({ text: 'あ'.repeat(MAX_TEXT_LENGTH + 1) })).toMatchObject({ status: 400, body: { error: 'text_too_long' } });
-    // URL・画像はステップ3・4で対応する
-    expect(await call({ url: 'https://example.com' })).toMatchObject({ status: 400, body: { error: 'unsupported_input' } });
+    // 画像はステップ4で対応する
+    expect(await call({ image: 'data:image/jpeg;base64,AAAA' })).toMatchObject({ status: 400, body: { error: 'unsupported_input' } });
     expect(calls).toHaveLength(0);
   });
 
@@ -308,12 +309,52 @@ describe('/api/extract: 1日の利用回数', () => {
   it('入力の誤りは回数に数えない', async () => {
     const { call, usage } = await setup();
     await call({ text: '' });
-    await call({ url: 'https://example.com' });
+    await call({ image: 'data:image/jpeg;base64,AAAA' });
     expect(await usage()).toHaveLength(0);
   });
 
   it('jstDate は日本時間の日付を返す', () => {
     expect(jstDate(new Date('2026-12-31T14:59:59.999Z'))).toBe('2026-12-31');
     expect(jstDate(new Date('2026-12-31T15:00:00.000Z'))).toBe('2027-01-01');
+  });
+});
+
+describe('/api/extract: URL 入力', () => {
+  const PAGE = '<html><head><title>そよかぜ広場</title><meta name="description" content="南町の広い芝生広場。入場無料で、ベビーカーでも散歩しやすい公園です。週末は家族連れでにぎわいます。"></head><body><p>駐車場あり</p></body></html>';
+  /** example.com は公開アドレス、ページは PAGE を返す偽の通信 */
+  const net: Fetcher = async (input) => {
+    if (input.startsWith('https://cloudflare-dns.com')) return Response.json({ Status: 0, Answer: input.includes('type=AAAA') ? [] : [{ type: 1, data: '93.184.215.14' }] });
+    if (input === 'https://example.com/soyokaze') return new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    throw new Error('接続できません');
+  };
+  const park = { name: 'そよかぜ広場', area: '南町', category: '公園', tags: ['無料', 'ベビーカー可'], memo: '', url: '', confidence: { name: '高', area: '高', category: '高', tags: '高' } };
+
+  it('ページの内容を AI に渡して抽出し、1件で URL が空なら貼られた URL を入れる', async () => {
+    const { call, calls, usage } = await setup(replyWith({ places: [park] }), net);
+    const r = await call({ url: 'https://example.com/soyokaze' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject([{ name: 'そよかぜ広場', url: 'https://example.com/soyokaze' }]);
+    const user = (calls[0].inputs.messages as { content: string }[])[1].content;
+    expect(user).toContain('タイトル: そよかぜ広場');
+    expect(user).toContain('南町の広い芝生広場');
+    expect(await usage()).toEqual([{ date: '2026-12-20', count: 1 }]);
+  });
+
+  it('読めないページは 422 url_unreadable で本文を貼るよう案内し、AI を呼ばず回数にも数えない', async () => {
+    const { call, calls, usage } = await setup(replyWith({ places: [park] }), net);
+    const r = await call({ url: 'https://www.instagram.com/p/abc/' });
+    expect(r).toMatchObject({ status: 422, body: { error: 'url_unreadable' } });
+    expect((r.body as { message: string }).message).toContain('本文');
+    expect(await call({ url: 'https://example.com/none' })).toMatchObject({ status: 422, body: { error: 'url_unreadable' } });
+    expect(calls).toHaveLength(0);
+    expect(await usage()).toHaveLength(0);
+  });
+
+  it('内部向けの URL は 400 url_not_allowed、形が違えば 400 invalid_url', async () => {
+    const { call, calls } = await setup(replyWith({ places: [park] }), net);
+    expect(await call({ url: 'http://169.254.169.254/latest/meta-data/' })).toMatchObject({ status: 400, body: { error: 'url_not_allowed' } });
+    expect(await call({ url: 'ftp://example.com/' })).toMatchObject({ status: 400, body: { error: 'invalid_url' } });
+    expect(await call({ url: '' })).toMatchObject({ status: 400, body: { error: 'invalid_url' } });
+    expect(calls).toHaveLength(0);
   });
 });

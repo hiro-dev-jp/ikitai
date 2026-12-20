@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { parseBridgeJson } from '../extract/bridge';
+import { onlyUrl } from '../lib/url';
 import { addPlace } from '../db';
 import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
 import type { PlaceDraft } from '../types';
@@ -54,10 +55,15 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
     setFailure(null);
     setSummary(null);
     try {
-      const raw = await api.extract(text);
+      const url = onlyUrl(text);
+      const raw = await api.extract(url ? { url } : { text });
       if (s !== session.current) return;
       if (raw.length === 0) {
-        setFailure({ message: '場所の情報が見つかりませんでした。お店や施設の名前が入った文を貼るか、手入力で登録してください。' });
+        setFailure({
+          message: url
+            ? 'このページから場所の情報が見つかりませんでした。投稿やページの本文をコピーして、URL の代わりに貼ってください。'
+            : '場所の情報が見つかりませんでした。お店や施設の名前が入った文を貼るか、手入力で登録してください。',
+        });
         return;
       }
       const r = parseBridgeJson(JSON.stringify(raw));
@@ -118,10 +124,10 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
         </p>
       )}
 
-      <p className="lead">SNSの投稿文やお店の紹介文を貼って「読み取る」を押すと、登録の欄が自動で埋まります。保存する前に確認できます。</p>
+      <p className="lead">SNSの投稿文やお店の紹介文、またはお店のページのURLを貼って「読み取る」を押すと、登録の欄が自動で埋まります。保存する前に確認できます。</p>
 
       <label className="field">
-        <span className="label">投稿文を貼り付け</span>
+        <span className="label">投稿文かURLを貼り付け</span>
         <textarea
           rows={8}
           value={text}
@@ -141,7 +147,7 @@ export function EasyPanel({ onManual, active }: { onManual: (text: string) => vo
       </button>
       {busy && (
         <p className="note" role="status">
-          AIが読み取っています。10秒ほどかかります。
+          {onlyUrl(text) ? 'ページを開いて、AIが読み取っています。20秒ほどかかることがあります。' : 'AIが読み取っています。10秒ほどかかります。'}
         </p>
       )}
 

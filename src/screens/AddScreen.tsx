@@ -5,15 +5,13 @@ import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
 import { addPlace } from '../db';
 import { PlaceForm } from '../components/PlaceForm';
 import { BRIDGE_DRAFT_KEY, BridgePanel, isSavedBridge } from '../components/BridgePanel';
-import { UrlPanel } from '../components/UrlPanel';
 import { EASY_DRAFT_KEY, EasyPanel } from '../components/EasyPanel';
 
-type Mode = 'easy' | 'manual' | 'url' | 'bridge';
-// かんたん登録が主な入口。AIブリッジ（AIチャットを使う方法）は家族が迷わないよう「上級」として最後に置く
+type Mode = 'easy' | 'manual' | 'bridge';
+// かんたん登録が主な入口（URL もここで読む）。AIブリッジ（AIチャットを使う方法）は家族が迷わないよう「上級」として最後に置く
 const MODES: { mode: Mode; label: string }[] = [
   { mode: 'easy', label: 'かんたん登録' },
   { mode: 'manual', label: '手入力' },
-  { mode: 'url', label: 'URLから' },
   { mode: 'bridge', label: 'AIから（上級）' },
 ];
 /** 手入力のメモ欄に入れられる長さ（サーバーの上限と同じ） */
@@ -70,7 +68,7 @@ export function AddScreen({ nav }: { nav: Nav }) {
         <h1>登録</h1>
       </header>
 
-      <div className="segmented four" role="tablist" aria-label="登録のしかた">
+      <div className="segmented" role="tablist" aria-label="登録のしかた">
         {MODES.map((m) => (
           <button
             key={m.mode}
@@ -118,9 +116,6 @@ export function AddScreen({ nav }: { nav: Nav }) {
       </div>
       <div hidden={mode !== 'bridge'}>
         <BridgePanel />
-      </div>
-      <div hidden={mode !== 'url'}>
-        <UrlPanel onSaved={onSaved} />
       </div>
     </>
   );

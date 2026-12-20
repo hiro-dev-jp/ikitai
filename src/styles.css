@@ -389,7 +389,10 @@ textarea:focus {
   border-radius: 999px;
 }
 .segmented button {
-  flex: 1;
+  /* 文字の長さに合わせて幅を分け、折り返さない（「AIから（上級）」が長いため） */
+  flex: 1 1 auto;
+  padding: 0 8px;
+  white-space: nowrap;
   min-height: var(--tap);
   border: 0;
   border-radius: 999px;
@@ -403,26 +406,7 @@ textarea:focus {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-/* 入口が4つあるので、スマホの幅では2列×2段にする */
-.segmented.four {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  border-radius: 18px;
-}
-.segmented.four button {
-  border-radius: 14px;
-}
-@media (min-width: 560px) {
-  .segmented.four {
-    grid-template-columns: repeat(4, 1fr);
-    border-radius: 999px;
-  }
-  .segmented.four button {
-    border-radius: 999px;
-  }
-}
-
-/* ---- 登録: かんたん登録・AIブリッジ・URL ---- */
+/* ---- 登録: かんたん登録・AIブリッジ ---- */
 .easy,
 .bridge,
 .bridge-review {

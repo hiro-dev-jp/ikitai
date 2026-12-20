@@ -10,3 +10,9 @@ export function normalizeUrl(raw: string): string {
     return '';
   }
 }
+
+/** 貼られたのが URL だけ（空白なしの http(s)://…）なら、その URL。文の中に URL があるだけなら null（文として読む） */
+export function onlyUrl(text: string): string | null {
+  const t = text.trim();
+  return /^https?:\/\/\S+$/i.test(t) ? t : null;
+}

@@ -2,6 +2,7 @@ import { extractJson, sanitizeExtracted } from '../src/extract/bridge';
 import { AI_MAX_OUTPUT_TOKENS, AI_MODELS, AI_TEXT_EXTRA, AI_TIMEOUT_MS, DAILY_EXTRACT_LIMIT, EXTRACT_SCHEMA, EXTRACT_SYSTEM_PROMPT, MAX_TEXT_LENGTH } from './aiConfig';
 import type { Env } from './env';
 import { error, json } from './http';
+import { fetchPage, type Fetcher } from './fetchPage';
 
 // かんたん登録の抽出 API。
 // 入力本文・画像・抽出結果は、ログにも D1 にも残さない（D1 に残すのは 1日の利用回数だけ）。
@@ -12,7 +13,7 @@ export function jstDate(now: Date): string {
   return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-type Input = { kind: 'text'; text: string };
+type Input = { kind: 'text'; text: string } | { kind: 'url'; url: string };
 
 function readInput(body: unknown): Input | Response {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
@@ -21,6 +22,10 @@ function readInput(body: unknown): Input | Response {
   const b = body as Record<string, unknown>;
   const given = (['text', 'url', 'image'] as const).filter((k) => b[k] !== undefined);
   if (given.length !== 1) return error(400, 'invalid_input', '文章・URL・画像のどれか1つを送ってください。');
+  if (given[0] === 'url') {
+    if (typeof b.url !== 'string' || !b.url.trim()) return error(400, 'invalid_url', 'URLの形が正しくありません。');
+    return { kind: 'url', url: b.url.trim() };
+  }
   if (given[0] !== 'text') return error(400, 'unsupported_input', 'この読み取り方法にはまだ対応していません。文章を貼ってください。');
   if (typeof b.text !== 'string') return error(400, 'invalid_input', '文章は文字で送ってください。');
   const text = b.text.trim();
@@ -84,6 +89,10 @@ const MESSAGES = {
   ai_bad_output: 'AIの返事をうまく読み取れませんでした。もう一度試すか、手入力に切り替えてください。',
 } as const;
 
+/** ページが読めなかったときの案内（エラーではなく、本文を貼る方法へ誘導する） */
+const URL_UNREADABLE =
+  'このページは読み取れませんでした（Instagram などログインが必要なサイトや、外から読めないサイトがあります）。投稿やページの本文をコピーして、URL の代わりに貼ってください。';
+
 const STATUS = { ai_timeout: 504, ai_quota: 503, ai_error: 502, ai_bad_output: 502 } as const;
 
 /** 受け付ける本文の上限（バイト）。文章 8,000 文字（UTF-8 で最大 4 バイト/文字）に JSON の分を足した大きさ */
@@ -118,17 +127,17 @@ async function readBodyLimited(request: Request, maxBytes: number): Promise<stri
   return new TextDecoder().decode(all);
 }
 
-export async function handleExtract(env: Env, request: Request, email: string, now: Date): Promise<Response> {
+export async function handleExtract(env: Env, request: Request, email: string, now: Date, fetcher: Fetcher = (u, i) => fetch(u, i)): Promise<Response> {
   // ここで起きた失敗は外へ投げず、コードだけをログに出す（router の外側の catch は例外の中身を出すため）
   try {
-    return await extract(env, request, email, now);
+    return await extract(env, request, email, now, fetcher);
   } catch (e) {
     console.error('extract failed', 'server_error', e instanceof Error ? e.name : typeof e);
     return error(500, 'server_error', 'サーバーで問題が起きました。時間をおいてもう一度試すか、手入力に切り替えてください。');
   }
 }
 
-async function extract(env: Env, request: Request, email: string, now: Date): Promise<Response> {
+async function extract(env: Env, request: Request, email: string, now: Date, fetcher: Fetcher): Promise<Response> {
   let body: unknown;
   try {
     body = JSON.parse(await readBodyLimited(request, MAX_BODY_BYTES));
@@ -141,6 +150,22 @@ async function extract(env: Env, request: Request, email: string, now: Date): Pr
 
   if (!env.AI) return error(500, 'not_configured', 'AIの読み取りが設定されていません。手入力で登録してください。');
 
+  // URL のときは、先にページを取って材料にする（取れなければ AI を呼ばないので、回数にも数えない）
+  let material: string;
+  let pageUrl = '';
+  if (input.kind === 'url') {
+    const page = await fetchPage(input.url, fetcher);
+    if (!page.ok) {
+      if (page.reason === 'invalid_url') return error(400, 'invalid_url', 'URLの形が正しくありません。http:// か https:// で始まるURLを貼ってください。');
+      if (page.reason === 'url_not_allowed') return error(400, 'url_not_allowed', 'このURLは読み取れません。投稿やページの本文をコピーして貼ってください。');
+      return error(422, 'url_unreadable', URL_UNREADABLE);
+    }
+    material = `次のウェブページの内容から抽出してください。\n\n${page.material}`;
+    pageUrl = page.url;
+  } else {
+    material = `次の投稿文から抽出してください。\n\n${input.text}`;
+  }
+
   if (!(await takeQuota(env.DB, email, jstDate(now)))) {
     return error(429, 'daily_limit', `かんたん登録は1日${DAILY_EXTRACT_LIMIT}回までです。明日また使えます。今日は手入力で登録してください。`);
   }
@@ -151,7 +176,7 @@ async function extract(env: Env, request: Request, email: string, now: Date): Pr
       env.AI.run(AI_MODELS.text as Parameters<Ai['run']>[0], {
         messages: [
           { role: 'system', content: EXTRACT_SYSTEM_PROMPT },
-          { role: 'user', content: `次の投稿文から抽出してください。\n\n${input.text}` },
+          { role: 'user', content: material },
         ],
         response_format: { type: 'json_schema', json_schema: { name: 'places', schema: EXTRACT_SCHEMA, strict: true } },
         max_completion_tokens: AI_MAX_OUTPUT_TOKENS,
@@ -173,5 +198,7 @@ async function extract(env: Env, request: Request, email: string, now: Date): Pr
     console.error('extract failed', 'ai_bad_output');
     return error(STATUS.ai_bad_output, 'ai_bad_output', MESSAGES.ai_bad_output);
   }
+  // URL から読んだ1件で URL が空なら、貼られたページの URL を入れる（確認フォームで直せる）
+  if (pageUrl && places.length === 1 && !places[0].url) places[0].url = pageUrl;
   return json(places);
 }

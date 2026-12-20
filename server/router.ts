@@ -1,4 +1,5 @@
 import { authenticate, type KeyFetcher } from './auth';
+import type { Fetcher } from './fetchPage';
 import type { Env } from './env';
 import { error } from './http';
 import { handleExtract } from './extract';
@@ -7,6 +8,8 @@ import { createPlace, deletePlace, importBackup, listPlaces, updatePlace } from 
 export interface ApiDeps {
   now?: () => Date;
   keyFetcher?: KeyFetcher;
+  /** かんたん登録の URL 入力でページを取る（テストで差し替える） */
+  fetchUrl?: Fetcher;
 }
 
 /** /api/* の入口。どの API も、先に Access のログインを確かめてから処理する */
@@ -45,7 +48,7 @@ export async function handleApi(request: Request, env: Env, deps: ApiDeps = {}):
     }
     // かんたん登録: 文章から場所の情報を読み取る（Workers AI）。結果は保存せず、確認フォームへ返すだけ
     if (path === 'extract') {
-      if (method === 'POST') return await handleExtract(env, request, email, now);
+      if (method === 'POST') return await handleExtract(env, request, email, now, deps.fetchUrl);
       return error(405, 'method_not_allowed', 'この操作はできません。');
     }
     return error(404, 'not_found', 'その API はありません。');
