@@ -293,7 +293,7 @@ describe('API: 取り込み（移行）', () => {
     expect((await call('POST', '/api/import', json)).body).toEqual({ added: 0, existing: 1, skipped: 0 });
   });
 
-  it('いきたいのバックアップでなければ 400', async () => {
+  it('行きたいのバックアップでなければ 400', async () => {
     const { call } = await setup();
     expect((await call('POST', '/api/import', { app: 'other', places: [] })).status).toBe(400);
   });

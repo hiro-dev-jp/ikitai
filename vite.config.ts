@@ -20,8 +20,8 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
       },
       manifest: {
-        name: 'いきたい',
-        short_name: 'いきたい',
+        name: '行きたい',
+        short_name: '行きたい',
         description: '行きたい場所をストックして、週末の候補を出すアプリ',
         lang: 'ja',
         display: 'standalone',

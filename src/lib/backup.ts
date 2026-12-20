@@ -76,7 +76,7 @@ export function parseBackup(text: string): BackupResult {
   }
   const d = data as Partial<BackupFile> | null;
   if (!d || typeof d !== 'object' || d.app !== 'ikitai' || !Array.isArray(d.places)) {
-    return { ok: false, error: 'このアプリ（いきたい）のバックアップファイルではないようです。' };
+    return { ok: false, error: 'このアプリ（行きたい）のバックアップファイルではないようです。' };
   }
   if (d.version !== 1) return { ok: false, error: '対応していない版のバックアップファイルです。アプリを最新にしてから取り込んでください。' };
 

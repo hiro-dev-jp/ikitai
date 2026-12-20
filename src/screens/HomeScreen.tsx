@@ -178,7 +178,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
 function Head() {
   return (
     <header className="page-head">
-      <h1>いきたい</h1>
+      <h1>行きたい</h1>
       <p className="sub">今週末、どこ行く？</p>
     </header>
   );
