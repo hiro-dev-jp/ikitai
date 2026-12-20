@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>いきたい は引っ越しました</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background: #fff7ee; color: #3a3330; line-height: 1.8; }
+  main { max-width: 34rem; margin: 0 auto; padding: 2.5rem 1.25rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+  .card { background: #fff; border-radius: 16px; padding: 1.25rem 1.25rem 1rem; }
+  a.button { display: inline-block; margin: .5rem 0 1rem; padding: .7rem 1.4rem; border-radius: 999px; background: #e8833a; color: #fff; text-decoration: none; font-weight: bold; }
+  a.button:focus-visible { outline: 3px solid #3a3330; outline-offset: 2px; }
+  ol { padding-left: 1.3rem; margin: .25rem 0 0; }
+  small { color: #6b625d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>「いきたい」は家族共有版に引っ越しました</h1>
+  <div class="card">
+    <p>これからは、次のアドレスで家族みんなのリストを使えます。登録されている家族のメールアドレスでログインしてください。</p>
+    <p><a class="button" href="https://ikitai.pages.dev/">家族共有版を開く</a></p>
+    <p>ホーム画面に「いきたい」を追加していた場合は、そのアイコンを消して、新しいアドレスで追加し直してください。</p>
+    <ol>
+      <li>上のボタンから家族共有版を開いてログインする</li>
+      <li>ブラウザのメニューから「ホーム画面に追加」を選ぶ</li>
+    </ol>
+  </div>
+  <p><small>このページは案内だけです。前の版のデータは家族共有版へ自動では引き継がれず、この端末に残っていても、ここからは開けません。困ったときは家族の管理者に知らせてください。</small></p>
+</main>
+<script>
+  // 前の版の Service Worker とキャッシュを消す（sw.js の置き換えが届かなかったときの補助）。
+  // /ikitai/ のものだけを対象にし、同じ github.io の他のアプリには触れない。
+  (function () {
+    var scope = new URL('./', location.href).href;
+    var jobs = [];
+    if ('serviceWorker' in navigator) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.filter(function (r) { return r.scope === scope; }).map(function (r) { return r.unregister(); }));
+      }));
+    }
+    if ('caches' in window) {
+      jobs.push(caches.keys().then(function (ks) {
+        return Promise.all(ks.filter(function (k) { return k.indexOf(scope) !== -1; }).map(function (k) { return caches.delete(k); }));
+      }));
+    }
+    Promise.allSettled(jobs);
+  })();
+</script>
+</body>
+</html>

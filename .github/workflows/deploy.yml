@@ -1,14 +1,12 @@
-name: Deploy to GitHub Pages
+name: Deploy notice to GitHub Pages
 
-# 家族共有版（Cloudflare Pages）の画面は API がないと動かないので、main への push では GitHub Pages を更新しない。
-# GitHub Pages には端末内版（最後に公開した版）を残し、移行が終わったら案内表示に切り替える（ステップ5）。
+# 家族共有版は Cloudflare Pages（https://ikitai.pages.dev/）に移ったので、GitHub Pages には案内ページ（notice/）だけを置く。
+# 案内ページはビルド不要の静的ファイル。手動実行のみ（Actions → このワークフロー → Run workflow）。
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -16,23 +14,21 @@ concurrency:
 
 jobs:
   build:
+    # main 以外のブランチから手動実行されても公開しない
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: notice
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

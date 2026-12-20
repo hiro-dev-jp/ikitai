@@ -71,7 +71,8 @@ npm run preview
 
 `dist/` の中身をそのまま置けば動きます。`base: './'`（相対パス）でビルドしているので、`https://ユーザー名.github.io/ikitai/` のようなサブパスでも設定変更なしで動きます。
 
-- **GitHub Pages**（端末内版）: https://hiro-dev-jp.github.io/ikitai/ 。家族共有版の画面は API がないと動かないため、`.github/workflows/deploy.yml` は main への push では動かないようにしてある（手動実行のみ）。端末内版の最後の公開がそのまま残っている
+- **GitHub Pages**: https://hiro-dev-jp.github.io/ikitai/ 。家族共有版への移行後は、`notice/` の案内ページ（家族共有版への誘導）だけを置く。`.github/workflows/deploy.yml` を手動で実行すると公開される（Actions →「Deploy notice to GitHub Pages」→ Run workflow、main のみ）。切り替えるまでは端末内版の最後の公開が残っている
+  - `notice/sw.js` は、前の版をホーム画面に追加していた端末で古い画面が出続けないよう、前の版の Service Worker を置き換えて消すためのもの。遅れて開かれる端末のために、公開したまま残しておく
 - **Cloudflare Pages**（家族共有版の配信先）: 下の「家族共有版のセットアップ」を参照
 
 PWA（ホーム画面に追加・オフライン表示）は HTTPS で配信したときに有効になります（`localhost` は例外的に HTTP でも可）。
