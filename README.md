@@ -166,7 +166,7 @@ npx wrangler d1 create ikitai
 npx wrangler d1 create ikitai-preview
 ```
 
-2. `wrangler.toml` の2つの `database_id`（いまは 0 が並んだ仮の値）を、控えた ID に書き換えてコミットする。データベースの ID は秘密情報ではありません（Cloudflare アカウントにログインしていないと使えない）
+2. `wrangler.toml` の2つの `database_id` を、控えた ID に書き換えてコミットする。データベースの ID は秘密情報ではありません（Cloudflare アカウントにログインしていないと使えない）。**2026-12-20 に作成済みで、`wrangler.toml` にも反映済み**（作り直すときだけ 1〜3 を行う）
 3. テーブルを作る
 
 ```powershell
