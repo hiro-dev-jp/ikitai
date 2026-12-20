@@ -87,6 +87,8 @@ export const api = {
   remove: (id: string, version: number) =>
     request<{ place: RemotePlace }>('DELETE', `/api/places/${encodeURIComponent(id)}?version=${version}`).then((r) => r.place),
   importBackup: (text: string) => request<{ added: number; existing: number; skipped: number }>('POST', '/api/import', text),
+  /** かんたん登録: 文章から場所の情報を読み取る（AIブリッジ形式の配列。保存はしない） */
+  extract: (text: string) => request<unknown[]>('POST', '/api/extract', JSON.stringify({ text })),
 };
 
 /** ログインし直す。Service Worker が扱わない /api/ 経由でページを開き直すと、Access のログイン画面が出る */

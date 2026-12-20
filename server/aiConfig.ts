@@ -16,8 +16,8 @@ export const DAILY_EXTRACT_LIMIT = 30;
 export const MAX_TEXT_LENGTH = 8000;
 /** AI の返事を待つ上限（ミリ秒） */
 export const AI_TIMEOUT_MS = 30_000;
-/** AI が出力できる上限トークン数 */
-export const AI_MAX_OUTPUT_TOKENS = 2048;
+/** AI が出力できる上限トークン数（1件およそ120トークン。消費と応答時間を抑えるため小さめ） */
+export const AI_MAX_OUTPUT_TOKENS = 1024;
 
 const LEVEL = { type: 'string', enum: ['高', '中', '低'] };
 

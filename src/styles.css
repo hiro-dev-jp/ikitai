@@ -403,7 +403,27 @@ textarea:focus {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
-/* ---- 登録: AIブリッジ・URL ---- */
+/* 入口が4つあるので、スマホの幅では2列×2段にする */
+.segmented.four {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border-radius: 18px;
+}
+.segmented.four button {
+  border-radius: 14px;
+}
+@media (min-width: 560px) {
+  .segmented.four {
+    grid-template-columns: repeat(4, 1fr);
+    border-radius: 999px;
+  }
+  .segmented.four button {
+    border-radius: 999px;
+  }
+}
+
+/* ---- 登録: かんたん登録・AIブリッジ・URL ---- */
+.easy,
 .bridge,
 .bridge-review {
   display: flex;
@@ -436,6 +456,21 @@ ul.note {
 .progress {
   margin: 0;
   font-weight: 700;
+}
+.easy .lead {
+  margin: 0;
+}
+.easy .count {
+  margin: -8px 0 0;
+  text-align: right;
+  font-size: 0.85rem;
+  color: var(--muted, #777);
+}
+.easy .count.error {
+  color: var(--danger);
+}
+.error-box .btn {
+  margin-top: 8px;
 }
 .prompt-box summary,
 .settings summary {

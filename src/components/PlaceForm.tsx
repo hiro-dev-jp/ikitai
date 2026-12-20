@@ -24,16 +24,18 @@ type Props = {
   hint?: { category?: Category; tags?: Tag[] };
   /** 場所名・メモに書かれた文からもキーワード辞書で候補を出す（登録時のみ） */
   estimateFromText?: boolean;
+  /** 二重保存を防ぐ ID を外から決めるとき（ログインし直しても同じ ID で保存し直せるように） */
+  opId?: string;
 };
 
-export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onChange, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint, estimateFromText = false }: Props) {
+export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onChange, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint, estimateFromText = false, opId: givenOpId }: Props) {
   const [d, setD] = useState<PlaceDraft>(initial);
   const [visit, setVisit] = useState<Visit | undefined>(initialVisit);
   const [nameError, setNameError] = useState('');
   const [urlError, setUrlError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [opId] = useState(() => crypto.randomUUID());
+  const [opId] = useState(() => givenOpId ?? crypto.randomUUID());
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   useEffect(() => {

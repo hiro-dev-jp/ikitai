@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { EXTRACTION_PROMPT } from '../extract/prompt';
-import { parseBridgeJson, type BridgeItem } from '../extract/bridge';
+import { parseBridgeJson } from '../extract/bridge';
 import { addPlace } from '../db';
-import { PlaceForm } from './PlaceForm';
+import { ReviewStep, advance, startReview, withOpIds, type Review } from './ReviewStep';
 import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
 import { isPlaceDraft, type PlaceDraft } from '../types';
 
-type Review = { items: BridgeItem[]; index: number; saved: number; skipped: number };
 /** ログインし直すときに保存する状態（貼り付けた文、または何件目まで確認したかと、いまの件の入力） */
-type SavedBridge = { text: string; review: Review | null };
+export type SavedBridge = { text: string; review: Review | null };
 export const BRIDGE_DRAFT_KEY = 'bridge';
 const DRAFT_KEY = BRIDGE_DRAFT_KEY;
 
@@ -39,7 +38,7 @@ export function BridgePanel() {
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
   const [text, setText] = useState(restored?.text ?? '');
   const [error, setError] = useState('');
-  const [review, setReview] = useState<Review | null>(restored?.review ?? null);
+  const [review, setReview] = useState<Review | null>(restored?.review ? withOpIds(restored.review) : null);
   // 確認中の件の、いまの入力
   const current = useRef<PlaceDraft | null>(null);
   // 戻した下書きは一度きり（画面を開き直したときに古い状態が戻らないように）
@@ -75,66 +74,42 @@ export function BridgePanel() {
     setSummary(null);
     current.current = null;
     session.current += 1;
-    setReview({ items: r.items, index: 0, saved: 0, skipped: 0 });
+    setReview(startReview(r.items));
     window.scrollTo(0, 0);
   };
 
   const next = (r: Review, savedNow: boolean) => {
-    const n = { ...r, index: r.index + 1, saved: r.saved + (savedNow ? 1 : 0), skipped: r.skipped + (savedNow ? 0 : 1) };
+    const n = advance(r, savedNow);
     current.current = null;
-    if (n.index >= n.items.length) {
+    if (!n.next) {
       forgetDraft(DRAFT_KEY);
       setReview(null);
       setSummary({ saved: n.saved, skipped: n.skipped });
       setText('');
     } else {
-      setReview(n);
+      setReview(n.next);
     }
     window.scrollTo(0, 0);
   };
 
   // ---- 確認・修正（1件ずつ） ----
   if (review) {
-    const item = review.items[review.index];
-    const total = review.items.length;
-    const hasUncertain = Object.values(item.uncertain).some(Boolean);
     return (
-      <section className="bridge-review">
-        <p className="progress">
-          {total > 1 ? `${review.index + 1} / ${total} 件目を確認中` : '内容を確認して保存してください'}
-        </p>
-        {hasUncertain && <p className="note warn">枠で囲んだ「要確認」の項目は、AIの自信が低いか空欄です。確かめてください。</p>}
-        {item.notes.length > 0 && (
-          <ul className="note">
-            {item.notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        )}
-        <PlaceForm
-          key={review.index}
-          initial={item.draft}
-          uncertain={item.uncertain}
-          submitLabel={review.index + 1 < total ? '保存して次へ' : '保存する'}
-          cancelLabel="スキップ"
-          onChange={(d) => (current.current = d)}
-          onCancel={() => next(review, false)}
-          onSubmit={async (draft, _visit, opId) => {
-            const s = session.current;
-            await addPlace(draft, opId);
-            if (s === session.current) next(review, true);
-          }}
-        />
-        <button
-          className="link"
-          onClick={() => {
-            session.current += 1;
-            setReview(null);
-          }}
-        >
-          取り込みをやめて貼り付けに戻る
-        </button>
-      </section>
+      <ReviewStep
+        review={review}
+        onChange={(d) => (current.current = d)}
+        onSkip={() => next(review, false)}
+        onSave={async (draft, opId) => {
+          const s = session.current;
+          await addPlace(draft, opId);
+          if (s === session.current) next(review, true);
+        }}
+        onAbort={() => {
+          session.current += 1;
+          setReview(null);
+        }}
+        abortLabel="取り込みをやめて貼り付けに戻る"
+      />
     );
   }
 
