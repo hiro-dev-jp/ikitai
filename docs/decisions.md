@@ -116,3 +116,23 @@
 | AIブリッジの説明・注意文が長く、貼り付け欄が画面外 | 対応 | 文言を短くした（最初の画面に貼り付け欄が入る） |
 
 自分で気づいた点: `<a class="btn">`（地図で開く等）がリンクの青色になっていたので、文字色を指定した。
+
+---
+
+# 家族共有版（Phase 2）
+
+仕様: `docs/ikitai-family-share-spec.md`（v2.0）、ブリーフ: `docs/ikitai-family-share-brief.md`。
+
+## 開始時に利用者と決めたこと（2026-12-20）
+
+- Cloudflare 側の作業分担: wrangler でできる作業（D1 作成・マイグレーション等）は Claude が実行前に確認してから行う。Pages の GitHub 連携と Access（家族のメールアドレス登録）は利用者が README の手順で行う
+- URL: まず `ikitai.pages.dev`（独自ドメインは後から）
+- 週末提案の「直近7日に出した候補は出にくく」の記録（lastSuggestedAt）は端末ごとに持つ。サーバーに書かないので、提案はオフラインでもでき、提案のたびの書き込みも発生しない
+
+## ステップ1: Cloudflare Pages 配信への移行（API なし）
+
+- `wrangler.toml` に `pages_build_output_dir = "dist"` を置き、Pages の設定をリポジトリで管理する（D1 の紐付けもステップ2でここに足す）
+- `.node-version`（22）で Cloudflare のビルド環境の Node.js を固定。Vite 7 の要件（20.19 以上）を満たす
+- Service Worker の `navigateFallback` から `/api/` と `/cdn-cgi/`（Access のログイン・ログアウト用パス）を除外した。除外しないと、オフライン用の index.html が API やログイン画面の代わりに返ってしまう
+- Access は「本番＋`*.ikitai.pages.dev`」の2つのホスト名を1つのアプリケーションに入れる手順にした。ポリシーが1か所で済み、家族の追加・削除の漏れが起きない
+- GitHub Pages のワークフローはステップ5（案内表示への切り替え）まで残す。移行が終わるまで現行版を使えるようにするため

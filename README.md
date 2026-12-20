@@ -50,9 +50,73 @@ npm run preview
 `dist/` の中身をそのまま置けば動きます。`base: './'`（相対パス）でビルドしているので、`https://ユーザー名.github.io/ikitai/` のようなサブパスでも設定変更なしで動きます。
 
 - **GitHub Pages**: `.github/workflows/deploy.yml` で、main に push するとテスト・ビルドのあと自動で公開される（Settings → Pages の Source は GitHub Actions）。公開先: https://hiro-dev-jp.github.io/ikitai/
-- **Cloudflare Pages / Netlify**: ビルドコマンド `npm run build`、公開フォルダ `dist`
+- **Cloudflare Pages**（家族共有版の配信先）: 下の「家族共有版のセットアップ」を参照
 
 PWA（ホーム画面に追加・オフライン表示）は HTTPS で配信したときに有効になります（`localhost` は例外的に HTTP でも可）。
+
+## 家族共有版のセットアップ（Cloudflare Pages ＋ Access）
+
+家族共有版（Phase 2。仕様は [docs/ikitai-family-share-spec.md](docs/ikitai-family-share-spec.md)）は Cloudflare Pages で配信し、Cloudflare Access で家族だけが入れるようにします。すべて無料枠の範囲です。
+
+- 公開URL（予定）: `https://ikitai.pages.dev/`。プロジェクト名が取れなかった場合は、実際の名前に読み替えてください
+- **家族のメールアドレスは Cloudflare の管理画面にだけ登録し、このリポジトリやコードには書きません**
+- **Access は本番URL・`*.pages.dev` のすべてのURL（プレビュー・ブランチ別URL）にかけます。** Pages のプレビューURLは、何もしないと誰でも見られます
+
+### 1. Pages プロジェクトを作る（GitHub 連携）
+
+1. Cloudflare ダッシュボード → Workers & Pages → 作成 → Pages →「Git に接続」
+2. GitHub を選び、Cloudflare の GitHub App を入れる。入れる先は `hiro-dev-jp`、リポジトリは「選択したリポジトリのみ」で `ikitai` だけにする
+3. `hiro-dev-jp/ikitai` を選んで、次のとおり設定する
+   - プロジェクト名: `ikitai`（これが `ikitai.pages.dev` になる）
+   - 本番ブランチ: `main`
+   - フレームワーク: なし（Vite を選んでもよい）
+   - ビルドコマンド: `npm run build`
+   - ビルド出力ディレクトリ: `dist`
+   - Node.js の版はリポジトリの `.node-version`（22）が使われる
+4.「保存してデプロイ」。以後、main に push するたびに本番が、それ以外のブランチに push するたびにプレビューが作られる
+
+この時点ではサーバーに家族のデータはありません（データはまだ各端末の中だけ）。それでも、次の Access を設定するまでは URL を家族に案内しないでください。
+
+### 2. Access で家族だけが入れるようにする
+
+1. Cloudflare Zero Trust（ダッシュボードの「Zero Trust」）を開く。初回はチーム名（ログイン画面の `チーム名.cloudflareaccess.com` になる）を決めて Free プランを選ぶ。支払い方法の登録を求められる場合がありますが、Free プランは0円です
+2. 設定 → 認証 → ログイン方法に「ワンタイム PIN」（メールに届くコードでログイン）があることを確認する
+3. Access → アプリケーション → アプリケーションを追加 → セルフホスト
+   - アプリケーション名: `いきたい`
+   - セッション時間: `1か月` など（短いほど再ログインが増える）
+   - 公開ホスト名を **2つ** 登録する
+     - サブドメイン空欄・ドメイン `ikitai.pages.dev`（本番）
+     - サブドメイン `*`・ドメイン `ikitai.pages.dev`（プレビュー・ブランチ別URLすべて）
+4. ポリシーを追加する
+   - ポリシー名: `家族`、アクション: 許可（Allow）
+   - 含める（Include）→ メール（Emails）→ 家族のメールアドレスを1つずつ入れる
+5. 保存する
+6. アプリケーションの概要に出る「アプリケーション オーディエンス（AUD）タグ」と、チームドメイン（`チーム名.cloudflareaccess.com`）を控えておく。API（ステップ2以降）がログインを検証するときに使う。秘密情報ではありませんが、リポジトリには書かず Pages の環境変数に入れます（後述）
+
+補足: Pages の「設定 → 一般 → アクセスポリシー」でプレビュー用の Access を有効にすると、`*.ikitai.pages.dev` だけのアプリケーションが自動で作られます。それを使う場合は、そのアプリケーションに本番の `ikitai.pages.dev` も追加して、2つのホスト名が1つのアプリケーションに入るようにしてください。
+
+### 3. 家族以外が入れないことを確かめる
+
+家族の URL 案内やデータの移行は、ここを確認してから行います。
+
+1. ブラウザのシークレットウィンドウで `https://ikitai.pages.dev/` を開く → いきたいの画面ではなく Cloudflare のログイン画面が出ること
+2. 家族として登録していないメールアドレスを入れる → コードが届かず、入れないこと
+3. Pages の「デプロイ」一覧にあるプレビューURL（`https://xxxxxxxx.ikitai.pages.dev/`）でも 1・2 が同じになること
+4. PC のターミナルで次を実行し、どちらも `302` で `cloudflareaccess.com` に転送されること（ログインなしで画面やデータが返ってこないこと）
+
+```powershell
+curl.exe -sI https://ikitai.pages.dev/
+```
+
+```powershell
+curl.exe -sI https://ikitai.pages.dev/api/places
+```
+
+### 家族の追加・削除
+
+- **追加**: Zero Trust → Access → アプリケーション →「いきたい」→ ポリシー「家族」→ 含める（Emails）にメールアドレスを足して保存。追加された人は、URL を開いてそのアドレスでログインすれば使える
+- **削除**: 同じ場所からメールアドレスを消して保存する。すでにログインしている端末はセッション時間が切れるまで入れてしまうので、Zero Trust → マイチーム → ユーザー からその人を選び「セッションを取り消す」も行う
+- Access の無料枠は50人まで（ログインしたことのある人の数で数える）。使わなくなった人はユーザー一覧から削除すると枠が空く
 
 ## 使い方
 

@@ -1,0 +1,5 @@
+# Cloudflare Pages の設定（家族共有版）
+# GitHub 連携で main への push ごとに自動デプロイされる。手順は README の「家族共有版のセットアップ」
+name = "ikitai"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-09-01"

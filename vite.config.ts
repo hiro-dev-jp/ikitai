@@ -14,6 +14,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
         navigateFallback: 'index.html',
+        // API と Cloudflare Access のログイン用パスは画面の代わりに index.html を返さない
+        navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
       },
       manifest: {
         name: 'いきたい',
