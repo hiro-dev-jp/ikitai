@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from 'react';
 import { CATEGORIES, TAGS, type Category, type Desire, type PlaceDraft, type Tag } from '../types';
 import { useAreas } from '../hooks';
 import { normalizeUrl } from '../db';
+import { ApiError } from '../api';
 import { estimate } from '../extract/keywords';
 
 export type Visit = { visitedAt: string; visitMemo: string };
@@ -55,7 +56,7 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
       await onSubmit(d, visit);
     } catch (err) {
       console.error(err);
-      setSaveError('保存できませんでした。もう一度お試しください。');
+      setSaveError(err instanceof ApiError ? err.message : '保存できませんでした。もう一度お試しください。');
     } finally {
       setBusy(false);
     }

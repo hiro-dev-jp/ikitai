@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
 import { db } from '../db';
+import { api, ApiError } from '../api';
+import { syncNow } from '../sync';
+import { toPlainPlace } from '../merge';
 import { backupFileName, parseBackup, toBackupJson } from '../lib/backup';
-import type { Place } from '../types';
 
-type Pending = { places: Place[]; skipped: number; fileName: string };
+type Pending = { text: string; count: number; skipped: number; fileName: string };
 
-/** 設定: JSON エクスポート／インポート（ブリーフ 4.6） */
+/** 設定: JSON エクスポート／インポート。取り込みは家族共有データへの追加（同じ ID は上書きしない） */
 export function BackupPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -15,7 +17,9 @@ export function BackupPanel() {
   const exportAll = async () => {
     setMessage(null);
     try {
-      const places = await db.places.toArray();
+      // 端末にある最新のキャッシュを書き出す（端末内版と同じ形式。作成者のメールアドレスは入れない）
+      await syncNow();
+      const places = (await db.places.toArray()).map(toPlainPlace);
       const blob = new Blob([toBackupJson(places)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -44,6 +48,7 @@ export function BackupPanel() {
     } finally {
       if (fileRef.current) fileRef.current.value = ''; // 同じファイルを選び直せるように
     }
+    // 送る前に端末でも中身を確かめ、件数を見せる（取り込みの判定はサーバーが行う）
     const r = parseBackup(text);
     if (!r.ok) {
       setMessage({ kind: 'error', text: r.error });
@@ -53,23 +58,23 @@ export function BackupPanel() {
       setMessage({ kind: 'error', text: '取り込める場所が1件もありませんでした。' });
       return;
     }
-    setPending({ places: r.places, skipped: r.skipped, fileName: file.name });
+    setPending({ text, count: r.places.length, skipped: r.skipped, fileName: file.name });
   };
 
-  const runImport = async (mode: 'add' | 'replace') => {
+  const runImport = async () => {
     if (!pending) return;
-    if (mode === 'replace' && !window.confirm('いまのデータをすべて消して、ファイルの内容に置き換えます。元に戻せません。よろしいですか？')) return;
     setBusy(true);
     try {
-      await db.transaction('rw', db.places, async () => {
-        if (mode === 'replace') await db.places.clear();
-        await db.places.bulkPut(pending.places); // 同じ id は上書き
-      });
-      setMessage({ kind: 'ok', text: `${pending.places.length}件を${mode === 'replace' ? '置き換えて' : '追加して'}取り込みました。` });
+      const r = await api.importBackup(pending.text);
+      const parts = [`${r.added}件を追加しました。`];
+      if (r.existing) parts.push(`すでにあった${r.existing}件はそのままにしました。`);
+      if (r.skipped) parts.push(`形式が正しくない${r.skipped}件は取り込みませんでした。`);
+      setMessage({ kind: 'ok', text: parts.join('') });
       setPending(null);
+      await syncNow();
     } catch (err) {
       console.error(err);
-      setMessage({ kind: 'error', text: '取り込みに失敗しました。データは変わっていません。' });
+      setMessage({ kind: 'error', text: err instanceof ApiError ? err.message : '取り込みに失敗しました。' });
     } finally {
       setBusy(false);
     }
@@ -79,7 +84,7 @@ export function BackupPanel() {
     <details className="settings">
       <summary>⚙ データのバックアップ</summary>
       <div className="settings-body">
-        <p className="sub">データはこの端末の中だけにあります。機種変更や念のための保存に使ってください。</p>
+        <p className="sub">家族で共有しているリストを、JSON ファイルに書き出せます。念のための保存に使ってください。</p>
         <button className="btn" onClick={exportAll}>
           JSONで書き出す
         </button>
@@ -91,19 +96,18 @@ export function BackupPanel() {
         {pending && (
           <div className="note">
             <p>
-              「{pending.fileName}」に {pending.places.length} 件あります。
+              「{pending.fileName}」に {pending.count} 件あります。
               {pending.skipped > 0 && `（形式が正しくない ${pending.skipped} 件は取り込みません）`}
             </p>
-            <p>どちらで取り込みますか？</p>
+            <p className="sub">家族のリストに追加します。同じデータ（同じID）がすでにあるものは、上書きせずにそのまま残します。</p>
             <div className="form-actions">
-              <button className="btn" disabled={busy} onClick={() => runImport('replace')}>
-                置き換える
+              <button className="btn" disabled={busy} onClick={() => setPending(null)}>
+                やめる
               </button>
-              <button className="btn primary" disabled={busy} onClick={() => runImport('add')}>
+              <button className="btn primary" disabled={busy} onClick={runImport}>
                 追加する
               </button>
             </div>
-            <p className="sub">追加: いまのデータに足します（同じデータ＝同じIDは上書き。場所名では重複を判定しません）。置き換える: いまのデータを消してから取り込みます。</p>
           </div>
         )}
 

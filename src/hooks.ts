@@ -1,13 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from './db';
-import type { Place } from './types';
+import { db, type CachedPlace } from './db';
 
 /** 全件（新しい順）。読み込み中は undefined */
-export function usePlaces(): Place[] | undefined {
+export function usePlaces(): CachedPlace[] | undefined {
   return useLiveQuery(() => db.places.orderBy('createdAt').reverse().toArray(), []);
 }
 
-export function usePlace(id: string): Place | null | undefined {
+export function usePlace(id: string): CachedPlace | null | undefined {
   // 見つからないときは null、読み込み中は undefined
   return useLiveQuery(async () => (await db.places.get(id)) ?? null, [id]);
 }

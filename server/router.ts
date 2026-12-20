@@ -33,6 +33,11 @@ export async function handleApi(request: Request, env: Env, deps: ApiDeps = {}):
       if (method === 'DELETE') return await deletePlace(db, url, id, email, now);
       return error(405, 'method_not_allowed', 'この操作はできません。');
     }
+    // ログインし直し用: ここまで来られた＝Access のログインが済んでいるので、アプリの最初の画面へ戻す
+    if (path === 'relogin') {
+      if (method === 'GET') return new Response(null, { status: 302, headers: { Location: '/', 'Cache-Control': 'no-store' } });
+      return error(405, 'method_not_allowed', 'この操作はできません。');
+    }
     if (path === 'import') {
       if (method === 'POST') return await importBackup(db, request, email, now);
       return error(405, 'method_not_allowed', 'この操作はできません。');

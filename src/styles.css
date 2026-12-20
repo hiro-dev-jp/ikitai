@@ -586,3 +586,46 @@ ul.note {
 .file-btn input {
   display: none;
 }
+
+/* 家族共有版: 画面上部の案内（ログイン切れ・オフライン・取得失敗） */
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 4px;
+  padding: 10px 16px;
+  background: #eef3f8;
+  border-bottom: 1px solid #d5e0ea;
+  font-size: 0.9rem;
+}
+.banner p {
+  margin: 0;
+  flex: 1 1 220px;
+}
+.banner.warn {
+  background: #fff4d6;
+  border-bottom-color: #f0dca0;
+}
+
+/* 編集の競合などのお知らせ枠 */
+.notice {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.notice.warn {
+  background: #fff4d6;
+  border-color: #f0dca0;
+}
+.notice p {
+  margin: 0 0 8px;
+}
+.notice h2 {
+  margin-top: 0;
+}

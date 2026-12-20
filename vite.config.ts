@@ -38,5 +38,7 @@ export default defineConfig({
       },
     }),
   ],
+  // npm run dev のときは、API を wrangler（npm run cf:dev）に転送する
+  server: { proxy: { '/api': 'http://localhost:8788' } },
   test: { environment: 'node' },
 });

@@ -299,6 +299,22 @@ describe('API: 取り込み（移行）', () => {
   });
 });
 
+describe('API: ログインし直し', () => {
+  it('ログイン済みならアプリの最初の画面へ戻す。未ログインは 401', async () => {
+    const { env } = await setup();
+    const access = await createFakeAccess();
+    clearKeyCache();
+    const ok = await handleApi(
+      new Request(`${BASE}/api/relogin`, { headers: { 'Cf-Access-Jwt-Assertion': await access.sign(access.validClaims()) } }),
+      env,
+      { keyFetcher: access.fetcher },
+    );
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get('Location')).toBe('/');
+    expect((await handleApi(new Request(`${BASE}/api/relogin`), env, { keyFetcher: access.fetcher })).status).toBe(401);
+  });
+});
+
 describe('API: その他', () => {
   it('ない API は 404、対応していない操作は 405', async () => {
     const { call } = await setup();

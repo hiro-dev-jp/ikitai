@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Nav } from '../nav';
 import { usePlace } from '../hooks';
 import { changeStatus, deletePlace } from '../db';
+import { ApiError } from '../api';
 import { StatusBadge } from '../components/PlaceRow';
 import { STATUSES, type Status } from '../types';
 import { elapsedLabel, formatDate, mapUrl, todayInput } from '../lib/format';
@@ -11,14 +12,18 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
   const [visitForm, setVisitForm] = useState<{ date: string; memo: string } | null>(null);
   const [error, setError] = useState('');
 
-  // DB 書き込みの失敗を画面に出す
+  // 書き込みの失敗を画面に出す（オフライン・ログイン切れ・他の人の更新など）
   const run = async (fn: () => Promise<void>) => {
     setError('');
     try {
       await fn();
     } catch (err) {
       console.error(err);
-      setError('保存できませんでした。もう一度お試しください。');
+      if (err instanceof ApiError && err.kind === 'conflict') {
+        setError('他の人が更新しました。最新の内容に読み込み直したので、内容を確かめてからもう一度操作してください。');
+      } else {
+        setError(err instanceof ApiError ? err.message : '保存できませんでした。もう一度お試しください。');
+      }
     }
   };
 
@@ -40,13 +45,13 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
       return;
     }
     setVisitForm(null);
-    await run(() => changeStatus(place.id, s));
+    await run(() => changeStatus(place, s));
   };
 
   const onDelete = async () => {
-    if (!window.confirm(`「${place.name}」を削除します。元に戻せません。よろしいですか？`)) return;
+    if (!window.confirm(`「${place.name}」を削除します。家族全員のリストから消え、元に戻せません。よろしいですか？`)) return;
     await run(async () => {
-      await deletePlace(place.id);
+      await deletePlace(place);
       nav.back();
     });
   };
@@ -119,7 +124,7 @@ export function DetailScreen({ id, nav }: { id: string; nav: Nav }) {
             onSubmit={async (e) => {
               e.preventDefault();
               await run(async () => {
-                await changeStatus(place.id, '行った', { visitedAt: visitForm.date, visitMemo: visitForm.memo });
+                await changeStatus(place, '行った', { visitedAt: visitForm.date, visitMemo: visitForm.memo });
                 setVisitForm(null);
               });
             }}
