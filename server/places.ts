@@ -55,6 +55,12 @@ export function toRemote(r: Row): RemotePlace {
   };
 }
 
+/**
+ * 書き込みに付ける更新日時。リクエストの時刻が、すでに保存されている最新の updated_at より前なら、そちらにそろえる。
+ * 書き込みと同じ SQL の中で決まるので、遅れて反映された書き込みが、先に差分取得した人の since より前の時刻になることがない。
+ */
+const STAMP = "MAX(?, COALESCE((SELECT MAX(updated_at) FROM places), ''))";
+
 async function getRow(db: D1Database, id: string): Promise<Row | null> {
   return db.prepare('SELECT * FROM places WHERE id = ?').bind(id).first<Row>();
 }
@@ -70,7 +76,7 @@ async function readJson(request: Request): Promise<{ ok: true; body: unknown } |
 const invalid = (errors: string[]) => error(400, 'invalid', errors.join(' '), { errors });
 
 /** GET /api/places?since= 。since 以降に更新・削除されたものを返す（since なしは全件。削除済みも含む） */
-export async function listPlaces(db: D1Database, url: URL, now: Date): Promise<Response> {
+export async function listPlaces(db: D1Database, url: URL): Promise<Response> {
   const sinceRaw = url.searchParams.get('since');
   let rows: Row[];
   if (sinceRaw !== null) {
@@ -81,7 +87,9 @@ export async function listPlaces(db: D1Database, url: URL, now: Date): Promise<R
   } else {
     rows = (await db.prepare('SELECT * FROM places ORDER BY updated_at').all<Row>()).results;
   }
-  return json({ places: rows.map(toRemote), serverTime: now.toISOString() });
+  // 次回の since に使う値。返した中で最も新しい updated_at（なければ受け取った since のまま）
+  const cursor = rows.length ? rows[rows.length - 1].updated_at : (sinceRaw !== null ? normIsoDateTime(sinceRaw) : null);
+  return json({ places: rows.map(toRemote), cursor });
 }
 
 const inputParams = (v: PlaceInput) => [
@@ -114,13 +122,13 @@ export async function createPlace(db: D1Database, request: Request, email: strin
       `INSERT OR IGNORE INTO places
        (id, name, url, area, category, tags, desire, memo, status, visited_at, visit_memo,
         created_at, updated_at, created_by, updated_by, deleted_at, version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${STAMP}, ?, ?, NULL, 1)
+       RETURNING *`,
     )
     .bind(id, ...inputParams(v.value), iso, iso, email, email)
-    .run();
-  if (!res.meta.changes) return error(409, 'exists', '同じ ID の場所がすでにあります。');
-  const row = await getRow(db, id);
-  return json({ place: toRemote(row!) }, 201);
+    .first<Row>();
+  if (!res) return error(409, 'exists', '同じ ID の場所がすでにあります。');
+  return json({ place: toRemote(res) }, 201);
 }
 
 const conflict = (row: Row) =>
@@ -140,15 +148,17 @@ export async function updatePlace(db: D1Database, request: Request, id: string, 
   const res = await db
     .prepare(
       `UPDATE places SET name = ?, url = ?, area = ?, category = ?, tags = ?, desire = ?, memo = ?, status = ?,
-              visited_at = ?, visit_memo = ?, updated_at = ?, updated_by = ?, version = version + 1
-       WHERE id = ? AND version = ? AND deleted_at IS NULL`,
+              visited_at = ?, visit_memo = ?, updated_at = ${STAMP}, updated_by = ?, version = version + 1
+       WHERE id = ? AND version = ? AND deleted_at IS NULL
+       RETURNING *`,
     )
     .bind(...inputParams(v.value), now.toISOString(), email, id, version)
-    .run();
+    .first<Row>();
+  // 更新できたときは、その UPDATE 自身が返した行をそのまま返す（後から別の操作が入っても混ざらない）
+  if (res) return json({ place: toRemote(res) });
   const row = await getRow(db, id);
   if (!row || row.deleted_at) return notFound();
-  if (!res.meta.changes) return conflict(row);
-  return json({ place: toRemote(row) });
+  return conflict(row);
 }
 
 /** DELETE /api/places/:id?version= 。消さずに削除フラグを立てる。version を付けたときは食い違いで 409 */
@@ -158,23 +168,15 @@ export async function deletePlace(db: D1Database, url: URL, id: string, email: s
   if (rawVersion !== null && version === null) return invalid(['version は1以上の整数で指定してください。']);
   const iso = now.toISOString();
 
-  const stmt =
-    version === null
-      ? db
-          .prepare(
-            'UPDATE places SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL',
-          )
-          .bind(iso, iso, email, id)
-      : db
-          .prepare(
-            'UPDATE places SET deleted_at = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ? AND version = ? AND deleted_at IS NULL',
-          )
-          .bind(iso, iso, email, id, version);
-  const res = await stmt.run();
+  const set = `UPDATE places SET deleted_at = ?, updated_at = ${STAMP}, updated_by = ?, version = version + 1`;
+  const res = await (version === null
+    ? db.prepare(`${set} WHERE id = ? AND deleted_at IS NULL RETURNING *`).bind(iso, iso, email, id)
+    : db.prepare(`${set} WHERE id = ? AND version = ? AND deleted_at IS NULL RETURNING *`).bind(iso, iso, email, id, version)
+  ).first<Row>();
+  if (res) return json({ place: toRemote(res) });
   const row = await getRow(db, id);
-  if (!row || (row.deleted_at && !res.meta.changes)) return notFound();
-  if (!res.meta.changes) return conflict(row);
-  return json({ place: toRemote(row) });
+  if (!row || row.deleted_at) return notFound();
+  return conflict(row);
 }
 
 export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
@@ -201,7 +203,7 @@ export async function importBackup(db: D1Database, request: Request, email: stri
           `INSERT OR IGNORE INTO places
            (id, name, url, area, category, tags, desire, memo, status, visited_at, visit_memo,
             created_at, updated_at, created_by, updated_by, deleted_at, version)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${STAMP}, ?, ?, NULL, 1)`,
         )
         // 更新日時は取り込んだ時刻にする（他の端末の差分取得で確実に届くように）
         .bind(p.id, p.name, p.url, p.area, p.category, JSON.stringify(p.tags), p.desire, p.memo, p.status, p.visitedAt, p.visitMemo, p.createdAt, iso, email, email),

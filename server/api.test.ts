@@ -15,6 +15,7 @@ async function setup() {
   const env: Env = { DB: createTestD1(), ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD_PROD };
   let clock = new Date('2026-12-20T09:00:00.000Z');
   const tick = (ms = 1000) => (clock = new Date(clock.getTime() + ms));
+  const setClock = (iso: string) => (clock = new Date(iso));
   const tokens = {
     a: await access.sign(access.validClaims('family-a@example.com')),
     b: await access.sign(access.validClaims('family-b@example.com')),
@@ -32,7 +33,7 @@ async function setup() {
     const res = await handleApi(req, env, { now: () => clock, keyFetcher: access.fetcher });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
-  return { call, tick, env };
+  return { call, tick, setClock, env };
 }
 
 const input = (over: Record<string, unknown> = {}) => ({
@@ -142,8 +143,19 @@ describe('API: 更新と version 競合', () => {
     expect(r.body.error).toBe('conflict');
     expect(r.body.message).toBe('他の人が更新しました。再読み込みしてください。');
     expect(r.body.current).toMatchObject({ memo: 'Aの編集', version: 2 });
-    const all = (await call('GET', '/api/places')).body.places as RemotePlace[];
-    expect(all[0]).toMatchObject({ memo: 'Aの編集', version: 2, updatedBy: 'family-a@example.com' });
+    const before = (await call('GET', '/api/places')).body.places as RemotePlace[];
+    tick();
+    // 中身・状態・タグまで変えた競合リクエストを、別の人・別の時刻で送っても、行はまるごと変わらない
+    const again = await call(
+      'PUT',
+      `/api/places/${created.id}`,
+      { ...input({ name: '別名', memo: 'Bの再編集', tags: [], status: '見送り' }), version: 1 },
+      'b',
+    );
+    expect(again.status).toBe(409);
+    const after = (await call('GET', '/api/places')).body.places as RemotePlace[];
+    expect(after).toEqual(before);
+    expect(after[0]).toMatchObject({ memo: 'Aの編集', version: 2, updatedBy: 'family-a@example.com' });
   });
 
   it('version なし・不正な入力・ない ID・削除済みは更新しない', async () => {
@@ -173,10 +185,13 @@ describe('API: 削除', () => {
     const created = (await call('POST', '/api/places', input())).body.place as RemotePlace;
     tick();
     await call('PUT', `/api/places/${created.id}`, { ...input({ memo: '更新' }), version: 1 });
+    const before = (await call('GET', '/api/places')).body.places as RemotePlace[];
+    tick();
     const r = await call('DELETE', `/api/places/${created.id}?version=1`, undefined, 'b');
     expect(r.status).toBe(409);
-    const all = (await call('GET', '/api/places')).body.places as RemotePlace[];
-    expect(all[0].deletedAt).toBeNull();
+    const after = (await call('GET', '/api/places')).body.places as RemotePlace[];
+    expect(after).toEqual(before);
+    expect(after[0].deletedAt).toBeNull();
   });
 });
 
@@ -197,7 +212,8 @@ describe('API: 差分取得', () => {
     expect(places.map((p) => p.name).sort()).toEqual(['ひだまり公園', 'もくもくキッズランド']);
     expect(places.find((p) => p.id === toDelete.id)?.deletedAt).not.toBeNull();
     expect(places.some((p) => p.id === old.id)).toBe(false);
-    expect(typeof r.body.serverTime).toBe('string');
+    // 次回の since は、返った中で最も新しい updated_at
+    expect(r.body.cursor).toBe(places.map((p) => p.updatedAt).sort().at(-1));
   });
 
   it('since と同じ時刻の更新も取りこぼさない', async () => {
@@ -205,6 +221,22 @@ describe('API: 差分取得', () => {
     await call('POST', '/api/places', input());
     const r = await call('GET', `/api/places?since=${encodeURIComponent('2026-12-20T09:00:00.000Z')}`);
     expect((r.body.places as unknown[]).length).toBe(1);
+  });
+
+  it('遅れて反映された書き込みも、先に取得した cursor 以降として届く', async () => {
+    const { call, setClock } = await setup();
+    // B の書き込みが 09:05 に反映され、ある端末がそこまでを取得した
+    setClock('2026-12-20T09:05:00.000Z');
+    await call('POST', '/api/places', input({ name: 'そよかぜカフェ', category: 'カフェ' }));
+    const first = await call('GET', '/api/places');
+    const cursor = first.body.cursor as string;
+    expect(cursor).toBe('2026-12-20T09:05:00.000Z');
+    // A の書き込みは 09:01 に始まっていたが、反映はそのあと（リクエスト時刻のほうが古い）
+    setClock('2026-12-20T09:01:00.000Z');
+    const late = (await call('POST', '/api/places', input({ name: 'ゆうやけパン屋' }))).body.place as RemotePlace;
+    expect(late.updatedAt >= cursor).toBe(true);
+    const next = await call('GET', `/api/places?since=${encodeURIComponent(cursor)}`);
+    expect((next.body.places as RemotePlace[]).map((p) => p.name)).toContain('ゆうやけパン屋');
   });
 
   it('since が日時でなければ 400', async () => {

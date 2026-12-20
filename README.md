@@ -174,7 +174,7 @@ npx wrangler d1 migrations apply ikitai --remote
 ```
 
 ```powershell
-npx wrangler d1 migrations apply ikitai-preview --remote
+npx wrangler d1 migrations apply ikitai-preview --remote --env preview
 ```
 
 Pages からデータベースへの紐付け（バインディング `DB`）は `wrangler.toml` に書いてあるので、管理画面での設定は要りません。
@@ -187,7 +187,7 @@ API は Access の JWT を検証してから動きます。検証に使う値を
    - `ACCESS_TEAM_DOMAIN`: 2-4 で控えたチームドメイン（例: `チーム名.cloudflareaccess.com`）
    - `ACCESS_AUD`: 2-4 で控えた AUD タグ2つを、カンマでつないだもの（本番用,プレビュー用）
 2. シークレットは次のデプロイから効くので、デプロイ一覧の最新の本番デプロイで「再試行（Retry deployment）」する
-3. 家族のアドレスでログインした状態で `https://ikitai.pages.dev/api/places` を開き、`{"places":[...],"serverTime":"..."}` が出ることを確認する。`not_configured` が出たら 1 の設定が足りていない
+3. 家族のアドレスでログインした状態で `https://ikitai.pages.dev/api/places` を開き、`{"places":[...],"cursor":...}` が出ることを確認する。`not_configured` が出たら 1 の設定が足りていない
 
 - `DEV_AUTH_EMAIL`（ローカル開発用）は Pages には **入れません**。入れても localhost 以外では無視しますが、混乱のもとになります
 - Access の設定がないと、API は誰に対してもエラー（500）を返し、データを出しません
@@ -253,7 +253,7 @@ migrations/              D1 のテーブル定義
 
 | API | 内容 |
 |---|---|
-| `GET /api/places?since=ISO日時` | since 以降に更新・削除されたものを返す（since なしは全件、削除済みも含む） |
+| `GET /api/places?since=ISO日時` | since 以降に更新・削除されたものを返す（since なしは全件、削除済みも含む）。次回の since には、返ってきた `cursor` を使う |
 | `POST /api/places` | 登録。作成者・日時・version はサーバーが付ける |
 | `PUT /api/places/:id` | 更新（人が編集する項目をすべて送る）。`version` が古いと 409「他の人が更新しました。再読み込みしてください」 |
 | `DELETE /api/places/:id?version=N` | 削除フラグを立てる。version を付けると食い違いで 409 |

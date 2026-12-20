@@ -22,7 +22,7 @@ export async function handleApi(request: Request, env: Env, deps: ApiDeps = {}):
 
   try {
     if (path === 'places') {
-      if (method === 'GET') return await listPlaces(db, url, now);
+      if (method === 'GET') return await listPlaces(db, url);
       if (method === 'POST') return await createPlace(db, request, email, now);
       return error(405, 'method_not_allowed', 'この操作はできません。');
     }
