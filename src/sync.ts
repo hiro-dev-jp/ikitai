@@ -1,40 +1,76 @@
 import { api, ApiError, setAuthRequiredHandler } from './api';
-import { applyRemote, db } from './db';
+import { applyRemote, currentWriteSeq, db, writtenAfter } from './db';
 import { setSyncState } from './syncState';
 
 const CURSOR_KEY = 'cursor';
-let running: Promise<void> | null = null;
+const SYNCED_AT_KEY = 'syncedAt';
 
-/** サーバーの差分を取りに行き、キャッシュを更新する。同時に2本は走らせない */
-export function syncNow(): Promise<void> {
-  if (!running) running = doSync().finally(() => (running = null));
-  return running;
+export type SyncResult = { ok: true } | { ok: false; reason: 'offline' | 'auth' | 'error'; message: string };
+
+let running: Promise<SyncResult> | null = null;
+let queued: Promise<SyncResult> | null = null;
+
+/**
+ * サーバーの差分を取りに行き、キャッシュを更新する。同時に2本は走らせない。
+ * 取得中にまた呼ばれたら、いまの取得が終わったあとにもう1回取りに行く（取得中に起きた変更を取りこぼさない）。
+ */
+export function syncNow(): Promise<SyncResult> {
+  if (!running) {
+    running = doSync().finally(() => (running = null));
+    return running;
+  }
+  if (!queued) {
+    queued = running.then(() => {
+      queued = null;
+      return syncNow();
+    });
+  }
+  return queued;
 }
 
-async function doSync() {
+/** 最後に取得できた日時（まだなら null） */
+export async function lastSyncedAt(): Promise<string | null> {
+  return (await db.meta.get(SYNCED_AT_KEY))?.value ?? null;
+}
+
+async function doSync(): Promise<SyncResult> {
   if (!navigator.onLine) {
     setSyncState({ online: false });
-    return;
+    return { ok: false, reason: 'offline', message: 'オフラインです。' };
   }
   setSyncState({ syncing: true, online: true });
+  const startSeq = currentWriteSeq();
   try {
     const cursor = (await db.meta.get(CURSOR_KEY))?.value ?? null;
     const res = await api.list(cursor);
-    if (cursor === null) {
-      // 初回（全件）: サーバーにないものがキャッシュに残っていれば消す
-      const ids = new Set(res.places.filter((p) => !p.deletedAt).map((p) => p.id));
-      await db.transaction('rw', db.places, async () => {
-        const stale = (await db.places.toCollection().primaryKeys()).filter((id) => !ids.has(id));
+    await db.transaction('rw', db.places, db.meta, async () => {
+      if (cursor === null) {
+        // 初回（全件）: サーバーにないものはキャッシュから消す。ただし取得を始めたあとにこの端末で書き込んだものは残す
+        const ids = new Set(res.places.map((p) => p.id));
+        const stale = (await db.places.toCollection().primaryKeys()).filter((id) => !ids.has(id) && !writtenAfter(id, startSeq));
         await db.places.bulkDelete(stale);
-      });
-    }
-    await applyRemote(res.places);
-    if (res.cursor) await db.meta.put({ key: CURSOR_KEY, value: res.cursor });
+      }
+      await applyRemote(res.places);
+      // 反映が終わってから cursor を進める（途中で失敗したら、次回同じところから取り直す）
+      if (res.cursor) await db.meta.put({ key: CURSOR_KEY, value: res.cursor });
+      await db.meta.put({ key: SYNCED_AT_KEY, value: new Date().toISOString() });
+    });
     setSyncState({ loaded: true, authRequired: false, error: '' });
+    return { ok: true };
   } catch (err) {
-    if (err instanceof ApiError && err.kind === 'offline') setSyncState({ online: navigator.onLine, error: navigator.onLine ? 'サーバーに接続できませんでした。' : '' });
-    else if (err instanceof ApiError && err.kind === 'auth') setSyncState({ authRequired: true });
-    else setSyncState({ error: err instanceof ApiError ? err.message : '最新の内容を取得できませんでした。' });
+    if (err instanceof ApiError && err.kind === 'offline') {
+      const message = navigator.onLine ? 'サーバーに接続できませんでした。' : 'オフラインです。';
+      setSyncState({ online: navigator.onLine, error: navigator.onLine ? message : '' });
+      return { ok: false, reason: 'offline', message };
+    }
+    if (err instanceof ApiError && err.kind === 'auth') {
+      setSyncState({ authRequired: true });
+      return { ok: false, reason: 'auth', message: err.message };
+    }
+    console.error(err);
+    const message = err instanceof ApiError ? err.message : '最新の内容を取得できませんでした。';
+    setSyncState({ error: message });
+    return { ok: false, reason: 'error', message };
   } finally {
     setSyncState({ syncing: false });
   }

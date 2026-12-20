@@ -54,8 +54,8 @@ export function UrlPanel({ onSaved }: { onSaved: (s: Saved) => void }) {
           submitLabel="登録する"
           cancelLabel="URLを入れ直す"
           onCancel={() => setLoaded(null)}
-          onSubmit={async (draft) => {
-            const id = await addPlace(draft);
+          onSubmit={async (draft, _visit, opId) => {
+            const id = await addPlace(draft, opId);
             onSaved({ id, name: draft.name.trim() });
             setLoaded(null);
             setUrl('');

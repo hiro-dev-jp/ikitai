@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { db } from '../db';
+import { livePlaces } from '../db';
 import { api, ApiError } from '../api';
-import { syncNow } from '../sync';
+import { lastSyncedAt, syncNow } from '../sync';
 import { toPlainPlace } from '../merge';
 import { backupFileName, parseBackup, toBackupJson } from '../lib/backup';
+import { formatDate } from '../lib/format';
 
 type Pending = { text: string; count: number; skipped: number; fileName: string };
 
@@ -17,9 +18,14 @@ export function BackupPanel() {
   const exportAll = async () => {
     setMessage(null);
     try {
-      // 端末にある最新のキャッシュを書き出す（端末内版と同じ形式。作成者のメールアドレスは入れない）
-      await syncNow();
-      const places = (await db.places.toArray()).map(toPlainPlace);
+      // 最新を取ってから書き出す（端末内版と同じ形式。作成者のメールアドレスは入れない）
+      const sync = await syncNow();
+      const syncedAt = await lastSyncedAt();
+      if (!syncedAt) {
+        setMessage({ kind: 'error', text: `まだ家族のリストを一度も取得できていないので、書き出せません。${sync.ok ? '' : `（${sync.message}）`}` });
+        return;
+      }
+      const places = (await livePlaces()).map(toPlainPlace);
       const blob = new Blob([toBackupJson(places)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -27,7 +33,14 @@ export function BackupPanel() {
       a.download = backupFileName();
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setMessage({ kind: 'ok', text: `${places.length}件を書き出しました。` });
+      setMessage(
+        sync.ok
+          ? { kind: 'ok', text: `${places.length}件を書き出しました。` }
+          : {
+              kind: 'error',
+              text: `最新の内容を取得できなかったため、この端末に保存されている内容（${formatDate(syncedAt)} に取得）の${places.length}件を書き出しました。家族の最近の更新が入っていない場合があります。`,
+            },
+      );
     } catch (err) {
       console.error(err);
       setMessage({ kind: 'error', text: '書き出しに失敗しました。' });

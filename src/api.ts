@@ -1,11 +1,12 @@
 import type { RemotePlace } from './types';
 
-export type ApiErrorKind = 'offline' | 'auth' | 'conflict' | 'not_found' | 'invalid' | 'server';
+export type ApiErrorKind = 'offline' | 'auth' | 'conflict' | 'exists' | 'not_found' | 'invalid' | 'server';
 
 const MESSAGES: Record<ApiErrorKind, string> = {
   offline: 'インターネットに接続できません。登録・編集・削除には接続が必要です。',
   auth: 'ログインの有効期限が切れました。画面上の「ログインし直す」から入り直してください。',
   conflict: '他の人が更新しました。再読み込みしてください。',
+  exists: '同じデータがすでに保存されています。',
   not_found: 'この場所は他の人が削除したようです。',
   invalid: '入力内容を確認してください。',
   server: 'サーバーで問題が起きました。時間をおいてもう一度お試しください。',
@@ -67,6 +68,7 @@ async function request<T>(method: string, path: string, body?: string): Promise<
 
   const message = typeof data?.message === 'string' ? data.message : undefined;
   if (res.status === 409 && data?.error === 'conflict') throw new ApiError('conflict', MESSAGES.conflict, data.current as RemotePlace);
+  if (res.status === 409 && data?.error === 'exists') throw new ApiError('exists');
   if (res.status === 404) throw new ApiError('not_found');
   if (res.status === 400 || res.status === 409 || res.status === 413) throw new ApiError('invalid', message);
   throw new ApiError('server', message ?? MESSAGES.server);

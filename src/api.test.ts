@@ -69,6 +69,11 @@ describe('api', () => {
     expect(onAuth).toHaveBeenCalledTimes(3);
   });
 
+  it('登録で同じ ID がすでにあれば exists（保存し直しの判定に使う）', async () => {
+    mockFetch(jsonRes(409, { error: 'exists', message: '同じ ID の場所がすでにあります。' }));
+    expect((await errorOf(api.create({ ...body, id: 'x' }))).kind).toBe('exists');
+  });
+
   it('400 はサーバーの説明をそのまま出す。404 は削除済み', async () => {
     mockFetch(jsonRes(400, { error: 'invalid', message: 'カテゴリが決まった値ではありません。' }));
     expect((await errorOf(api.create({ ...body, id: 'x' }))).message).toBe('カテゴリが決まった値ではありません。');

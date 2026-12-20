@@ -1,8 +1,8 @@
 name: Deploy to GitHub Pages
 
+# 家族共有版（Cloudflare Pages）の画面は API がないと動かないので、main への push では GitHub Pages を更新しない。
+# GitHub Pages には端末内版（最後に公開した版）を残し、移行が終わったら案内表示に切り替える（ステップ5）。
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

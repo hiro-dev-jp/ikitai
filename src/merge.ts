@@ -5,15 +5,18 @@ export type CachedPlace = RemotePlace & Pick<Place, 'lastSuggestedAt'>;
 
 /**
  * サーバーから届いた1件を、キャッシュにどう反映するか。
- * - 削除フラグが立っていれば消す
  * - キャッシュのほうが新しい version なら何もしない（遅れて届いた古い応答で巻き戻さない）
- * - それ以外は置き換える。lastSuggestedAt だけは端末のものを残す
+ * - それ以外は置き換える。削除されたものも「削除済みの印」（deletedAt 付き）として残し、
+ *   削除前の古い応答が遅れて届いても復活しないようにする。画面には出さない
+ * - lastSuggestedAt だけは端末のものを残す
  */
-export function mergeRemote(old: CachedPlace | undefined, incoming: RemotePlace): 'delete' | 'skip' | CachedPlace {
-  if (incoming.deletedAt) return 'delete';
+export function mergeRemote(old: CachedPlace | undefined, incoming: RemotePlace): 'skip' | CachedPlace {
   if (old && old.version > incoming.version) return 'skip';
   return { ...incoming, lastSuggestedAt: old?.lastSuggestedAt ?? null };
 }
+
+/** 画面に出す（削除済みの印でない）ものか */
+export const isLive = (p: CachedPlace) => !p.deletedAt;
 
 /** バックアップ用に、端末内版と同じ形（Place）にそろえる。作成者などのメールアドレスはファイルに入れない */
 export function toPlainPlace(p: CachedPlace): Place {

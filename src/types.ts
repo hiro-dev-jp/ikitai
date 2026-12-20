@@ -48,3 +48,19 @@ export const emptyDraft = (): PlaceDraft => ({
 export const isCategory = (v: unknown): v is Category => CATEGORIES.includes(v as Category);
 export const isTag = (v: unknown): v is Tag => TAGS.includes(v as Tag);
 export const isStatus = (v: unknown): v is Status => STATUSES.includes(v as Status);
+
+/** sessionStorage などから戻した値が PlaceDraft の形か（下書きの復元用） */
+export function isPlaceDraft(v: unknown): v is PlaceDraft {
+  if (typeof v !== 'object' || v === null) return false;
+  const d = v as Record<string, unknown>;
+  return (
+    typeof d.name === 'string' &&
+    typeof d.url === 'string' &&
+    typeof d.area === 'string' &&
+    isCategory(d.category) &&
+    Array.isArray(d.tags) &&
+    d.tags.every(isTag) &&
+    (d.desire === 1 || d.desire === 2 || d.desire === 3) &&
+    typeof d.memo === 'string'
+  );
+}

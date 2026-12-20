@@ -1,16 +1,56 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EXTRACTION_PROMPT } from '../extract/prompt';
 import { parseBridgeJson, type BridgeItem } from '../extract/bridge';
 import { addPlace } from '../db';
 import { PlaceForm } from './PlaceForm';
+import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
+import { isPlaceDraft, type PlaceDraft } from '../types';
 
 type Review = { items: BridgeItem[]; index: number; saved: number; skipped: number };
+/** ログインし直すときに保存する状態（貼り付けた文、または何件目まで確認したかと、いまの件の入力） */
+type SavedBridge = { text: string; review: Review | null };
+export const BRIDGE_DRAFT_KEY = 'bridge';
+const DRAFT_KEY = BRIDGE_DRAFT_KEY;
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+export function isSavedBridge(v: unknown): v is SavedBridge {
+  if (typeof v !== 'object' || v === null) return false;
+  const s = v as SavedBridge;
+  if (typeof s.text !== 'string') return false;
+  if (s.review === null) return true;
+  const r = s.review;
+  return (
+    typeof r === 'object' &&
+    Array.isArray(r.items) &&
+    r.items.length > 0 &&
+    r.items.every(
+      (i) => i && isPlaceDraft(i.draft) && Array.isArray(i.notes) && i.notes.every((n) => typeof n === 'string') && typeof i.uncertain === 'object' && i.uncertain !== null,
+    ) &&
+    isNum(r.index) &&
+    r.index < r.items.length &&
+    isNum(r.saved) &&
+    isNum(r.skipped)
+  );
+}
 
 export function BridgePanel() {
+  // ログインし直す前の状態があれば戻す（確認済みの件を二重に保存しないように、何件目からかも戻す）
+  const [restored] = useState(() => takeDraft(DRAFT_KEY, isSavedBridge));
   const [copyState, setCopyState] = useState<'idle' | 'done' | 'failed'>('idle');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(restored?.text ?? '');
   const [error, setError] = useState('');
-  const [review, setReview] = useState<Review | null>(null);
+  const [review, setReview] = useState<Review | null>(restored?.review ?? null);
+  // 確認中の件の、いまの入力
+  const current = useRef<PlaceDraft | null>(null);
+  // 戻した下書きは一度きり（画面を開き直したときに古い状態が戻らないように）
+  useEffect(() => forgetDraft(DRAFT_KEY), []);
+  useDraftSaver(() => {
+    if (review) {
+      const items = review.items.map((it, i) => (i === review.index && current.current ? { ...it, draft: current.current } : it));
+      return { key: DRAFT_KEY, value: { text, review: { ...review, items } } satisfies SavedBridge };
+    }
+    return text.trim() ? { key: DRAFT_KEY, value: { text, review: null } satisfies SavedBridge } : null;
+  });
   const [summary, setSummary] = useState<{ saved: number; skipped: number } | null>(null);
   // 取り込みごとに番号を振り、やめた後に古い保存処理が画面を戻さないようにする
   const session = useRef(0);
@@ -33,6 +73,7 @@ export function BridgePanel() {
     }
     setError('');
     setSummary(null);
+    current.current = null;
     session.current += 1;
     setReview({ items: r.items, index: 0, saved: 0, skipped: 0 });
     window.scrollTo(0, 0);
@@ -40,7 +81,9 @@ export function BridgePanel() {
 
   const next = (r: Review, savedNow: boolean) => {
     const n = { ...r, index: r.index + 1, saved: r.saved + (savedNow ? 1 : 0), skipped: r.skipped + (savedNow ? 0 : 1) };
+    current.current = null;
     if (n.index >= n.items.length) {
+      forgetDraft(DRAFT_KEY);
       setReview(null);
       setSummary({ saved: n.saved, skipped: n.skipped });
       setText('');
@@ -74,10 +117,11 @@ export function BridgePanel() {
           uncertain={item.uncertain}
           submitLabel={review.index + 1 < total ? '保存して次へ' : '保存する'}
           cancelLabel="スキップ"
+          onChange={(d) => (current.current = d)}
           onCancel={() => next(review, false)}
-          onSubmit={async (draft) => {
+          onSubmit={async (draft, _visit, opId) => {
             const s = session.current;
-            await addPlace(draft);
+            await addPlace(draft, opId);
             if (s === session.current) next(review, true);
           }}
         />

@@ -3,7 +3,7 @@ import type { Nav } from '../nav';
 import { useAreas, usePlaces } from '../hooks';
 import { PlaceRow, TagList } from '../components/PlaceRow';
 import { CATEGORIES, type Category, type Tag } from '../types';
-import { db, markSuggested } from '../db';
+import { livePlaces, markSuggested } from '../db';
 import { defaultCondition, filterCandidates, reasonFor, suggest, SUGGEST_TAGS, type SuggestCondition } from '../lib/suggest';
 
 /**
@@ -41,7 +41,7 @@ export function HomeScreen({ nav }: { nav: Nav }) {
     setBusy(true);
     try {
       // 直前の lastSuggestedAt を確実に反映させるため、画面のデータではなく DB から読む
-      const all = await db.places.toArray();
+      const all = await livePlaces();
       const picked = suggest(all, cond);
       const base: Result = { ids: picked.map((s) => s.place.id), cond, matched: filterCandidates(all, cond).length, saveFailed: false };
       setResult(base);

@@ -33,8 +33,9 @@ describe('mergeRemote', () => {
     expect(mergeRemote(old, remote({ memo: '更新', version: 2 }))).toMatchObject({ memo: '更新', version: 2, lastSuggestedAt: '2026-12-19T00:00:00.000Z' });
   });
 
-  it('削除フラグが立っていれば消す', () => {
-    expect(mergeRemote({ ...remote(), lastSuggestedAt: null }, remote({ deletedAt: '2026-12-20T00:00:00.000Z', version: 2 }))).toBe('delete');
+  it('削除フラグが立っていれば、削除済みの印として残す（画面には出さない）', () => {
+    const r = mergeRemote({ ...remote(), lastSuggestedAt: null }, remote({ deletedAt: '2026-12-20T00:00:00.000Z', version: 2 }));
+    expect(r).toMatchObject({ deletedAt: '2026-12-20T00:00:00.000Z', version: 2 });
   });
 
   it('キャッシュのほうが新しければ、遅れて届いた古い内容で巻き戻さない', () => {

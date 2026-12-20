@@ -71,7 +71,7 @@ npm run preview
 
 `dist/` の中身をそのまま置けば動きます。`base: './'`（相対パス）でビルドしているので、`https://ユーザー名.github.io/ikitai/` のようなサブパスでも設定変更なしで動きます。
 
-- **GitHub Pages**: `.github/workflows/deploy.yml` で、main に push するとテスト・ビルドのあと自動で公開される（Settings → Pages の Source は GitHub Actions）。公開先: https://hiro-dev-jp.github.io/ikitai/
+- **GitHub Pages**（端末内版）: https://hiro-dev-jp.github.io/ikitai/ 。家族共有版の画面は API がないと動かないため、`.github/workflows/deploy.yml` は main への push では動かないようにしてある（手動実行のみ）。端末内版の最後の公開がそのまま残っている
 - **Cloudflare Pages**（家族共有版の配信先）: 下の「家族共有版のセットアップ」を参照
 
 PWA（ホーム画面に追加・オフライン表示）は HTTPS で配信したときに有効になります（`localhost` は例外的に HTTP でも可）。

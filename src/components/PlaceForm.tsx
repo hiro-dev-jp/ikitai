@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CATEGORIES, TAGS, type Category, type Desire, type PlaceDraft, type Tag } from '../types';
 import { useAreas } from '../hooks';
 import { normalizeUrl } from '../db';
@@ -12,7 +12,10 @@ type Props = {
   /** 訪問済みの場所を編集するときだけ渡す。行った日・感想の欄が出る */
   initialVisit?: Visit;
   submitLabel: string;
-  onSubmit: (draft: PlaceDraft, visit?: Visit) => void | Promise<void>;
+  /** opId はこのフォームで1つに決まった ID。保存し直しても同じ値（登録の二重保存を防ぐのに使う） */
+  onSubmit: (draft: PlaceDraft, visit: Visit | undefined, opId: string) => void | Promise<void>;
+  /** 入力が変わるたびに呼ばれる（競合の控え・ログインし直すときの下書き保存に使う） */
+  onChange?: (draft: PlaceDraft, visit?: Visit) => void;
   onCancel?: () => void;
   cancelLabel?: string;
   /** 要確認として目立たせる項目（AIブリッジの confidence: 低） */
@@ -23,13 +26,19 @@ type Props = {
   estimateFromText?: boolean;
 };
 
-export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint, estimateFromText = false }: Props) {
+export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onChange, onCancel, cancelLabel = 'キャンセル', uncertain = {}, hint, estimateFromText = false }: Props) {
   const [d, setD] = useState<PlaceDraft>(initial);
   const [visit, setVisit] = useState<Visit | undefined>(initialVisit);
   const [nameError, setNameError] = useState('');
   const [urlError, setUrlError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [opId] = useState(() => crypto.randomUUID());
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current?.(d, visit);
+  }, [d, visit]);
   const nameRef = useRef<HTMLInputElement>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const areas = useAreas();
@@ -53,7 +62,7 @@ export function PlaceForm({ initial, initialVisit, submitLabel, onSubmit, onCanc
     setSaveError('');
     setBusy(true);
     try {
-      await onSubmit(d, visit);
+      await onSubmit(d, visit, opId);
     } catch (err) {
       console.error(err);
       setSaveError(err instanceof ApiError ? err.message : '保存できませんでした。もう一度お試しください。');

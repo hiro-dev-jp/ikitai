@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Nav } from '../nav';
-import { emptyDraft } from '../types';
+import { emptyDraft, isPlaceDraft, type PlaceDraft } from '../types';
+import { forgetDraft, takeDraft, useDraftSaver } from '../drafts';
 import { addPlace } from '../db';
 import { PlaceForm } from '../components/PlaceForm';
-import { BridgePanel } from '../components/BridgePanel';
+import { BRIDGE_DRAFT_KEY, BridgePanel, isSavedBridge } from '../components/BridgePanel';
 import { UrlPanel } from '../components/UrlPanel';
 
 type Mode = 'manual' | 'bridge' | 'url';
@@ -16,10 +17,16 @@ const MODES: { mode: Mode; label: string }[] = [
 export type Saved = { id: string; name: string };
 
 export function AddScreen({ nav }: { nav: Nav }) {
-  const [mode, setMode] = useState<Mode>('manual');
+  // ログインし直す前に AI ブリッジの途中だったら、その画面で開く
+  const [mode, setMode] = useState<Mode>(() => (takeDraft(BRIDGE_DRAFT_KEY, isSavedBridge) ? 'bridge' : 'manual'));
   // 保存のたびにフォームを作り直して空に戻す
   const [formKey, setFormKey] = useState(0);
   const [saved, setSaved] = useState<Saved | null>(null);
+  // ログインし直す前に手入力していた内容があれば戻す
+  const [restored] = useState(() => takeDraft('add-manual', isPlaceDraft));
+  const manual = useRef<PlaceDraft | null>(null);
+  useEffect(() => forgetDraft('add-manual'), []);
+  useDraftSaver(() => (manual.current && manual.current.name.trim() ? { key: 'add-manual', value: manual.current } : null));
 
   const onSaved = (s: Saved) => {
     setSaved(s);
@@ -62,11 +69,13 @@ export function AddScreen({ nav }: { nav: Nav }) {
       <div hidden={mode !== 'manual'}>
         <PlaceForm
           key={formKey}
-          initial={emptyDraft()}
+          initial={formKey === 0 && restored ? restored : emptyDraft()}
           estimateFromText
           submitLabel="登録する"
-          onSubmit={async (draft) => {
-            const id = await addPlace(draft);
+          onChange={(d) => (manual.current = d)}
+          onSubmit={async (draft, _visit, opId) => {
+            const id = await addPlace(draft, opId);
+            forgetDraft('add-manual');
             onSaved({ id, name: draft.name.trim() });
             setFormKey((k) => k + 1);
           }}
