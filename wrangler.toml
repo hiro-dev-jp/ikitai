@@ -3,3 +3,17 @@
 name = "ikitai"
 pages_build_output_dir = "dist"
 compatibility_date = "2025-09-01"
+
+# 本番（main）の家族共有データベース
+[[d1_databases]]
+binding = "DB"
+database_name = "ikitai"
+database_id = "00000000-0000-0000-0000-000000000000" # wrangler d1 create ikitai で作った ID に置き換える
+migrations_dir = "migrations"
+
+# プレビュー（main 以外のブランチ）は別のデータベースにして、作りかけのコードが家族のデータに触れないようにする
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "ikitai-preview"
+database_id = "00000000-0000-0000-0000-000000000001" # wrangler d1 create ikitai-preview で作った ID に置き換える
+migrations_dir = "migrations"

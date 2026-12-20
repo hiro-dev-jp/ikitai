@@ -1,0 +1,3 @@
+# ローカル開発用（.dev.vars にコピーして使う。.dev.vars は git に入らない）
+# Access の設定（ACCESS_TEAM_DOMAIN / ACCESS_AUD）がなく、localhost から開いたときだけ、このアドレスでログインしたことにする
+DEV_AUTH_EMAIL=dev@example.com

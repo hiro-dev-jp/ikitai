@@ -24,6 +24,14 @@ export interface Place {
   lastSuggestedAt: string | null;
 }
 
+/** 家族共有版でサーバー（D1）が持つ形。lastSuggestedAt は端末ごとなのでサーバーには置かない */
+export interface RemotePlace extends Omit<Place, 'lastSuggestedAt'> {
+  createdBy: string;
+  updatedBy: string;
+  deletedAt: string | null;
+  version: number;
+}
+
 /** 登録・編集フォームで人が入力する項目 */
 export type PlaceDraft = Pick<Place, 'name' | 'url' | 'area' | 'category' | 'tags' | 'desire' | 'memo'>;
 

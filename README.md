@@ -21,6 +21,28 @@ npm run dev
 
 表示された `http://localhost:5173/` を開きます。スマホの実機で見るときは `npm run dev -- --host` で起動し、同じ Wi‑Fi から PC の IP アドレスで開きます。
 
+### API も含めて動かす（家族共有版）
+
+画面だけなら `npm run dev` で十分ですが、API（`functions/` と `server/`）とデータベースも含めて動かすときは、Cloudflare のローカル環境（wrangler）を使います。データは PC の中（`.wrangler/`、git に入らない）に保存されます。
+
+```powershell
+Copy-Item .dev.vars.example .dev.vars
+```
+
+```powershell
+npm run db:migrate:local
+```
+
+```powershell
+npm run build
+```
+
+```powershell
+npm run cf:dev
+```
+
+`http://localhost:8788/` を開きます。ローカルでは Access がないので、`.dev.vars` の `DEV_AUTH_EMAIL`（架空のアドレス）でログインしたことになります。
+
 ## テスト・型チェック
 
 ```powershell
@@ -31,7 +53,7 @@ npm test
 npm run typecheck
 ```
 
-テストは純粋関数が中心です（提案ロジック・AIブリッジの JSON 取り込み・キーワード辞書・絞り込み・バックアップ）。
+テストは純粋関数が中心です（提案ロジック・AIブリッジの JSON 取り込み・キーワード辞書・絞り込み・バックアップ）。API のテスト（`server/*.test.ts`）は Node.js 内蔵の SQLite で D1 を代用し、テスト用の鍵で署名した JWT で認証を確かめます（Node.js 22.13 以上が必要）。
 
 ## ビルド
 
@@ -130,6 +152,46 @@ curl.exe -sI https://ikitai.pages.dev/api/places
 
 プレビュー・ブランチ別の URL も、上の2行の `ikitai.pages.dev` を置き換えて同じように確認します。
 
+### 4. D1（家族共有のデータベース）を作る
+
+本番用 `ikitai` と、プレビュー用 `ikitai-preview` の2つを作ります。プレビュー（main 以外のブランチ）は別のデータベースを使うので、作りかけのコードが家族のデータを壊すことはありません。
+
+1. PC で次を実行し、表示される `database_id` を控える（wrangler に Cloudflare アカウントでログインしておく: `npx wrangler login`）
+
+```powershell
+npx wrangler d1 create ikitai
+```
+
+```powershell
+npx wrangler d1 create ikitai-preview
+```
+
+2. `wrangler.toml` の2つの `database_id`（いまは 0 が並んだ仮の値）を、控えた ID に書き換えてコミットする。データベースの ID は秘密情報ではありません（Cloudflare アカウントにログインしていないと使えない）
+3. テーブルを作る
+
+```powershell
+npx wrangler d1 migrations apply ikitai --remote
+```
+
+```powershell
+npx wrangler d1 migrations apply ikitai-preview --remote
+```
+
+Pages からデータベースへの紐付け（バインディング `DB`）は `wrangler.toml` に書いてあるので、管理画面での設定は要りません。
+
+### 5. API のログイン検証の設定（シークレット）
+
+API は Access の JWT を検証してから動きます。検証に使う値を、Pages の **本番とプレビューの両方** に「シークレット」として入れます（リポジトリには書きません）。
+
+1. Workers & Pages →「ikitai」→ 設定 → 変数とシークレット →「追加」で、種類を「シークレット」にして次の2つを入れる。本番（Production）とプレビュー（Preview）の両方に同じ値を入れる
+   - `ACCESS_TEAM_DOMAIN`: 2-4 で控えたチームドメイン（例: `チーム名.cloudflareaccess.com`）
+   - `ACCESS_AUD`: 2-4 で控えた AUD タグ2つを、カンマでつないだもの（本番用,プレビュー用）
+2. シークレットは次のデプロイから効くので、デプロイ一覧の最新の本番デプロイで「再試行（Retry deployment）」する
+3. 家族のアドレスでログインした状態で `https://ikitai.pages.dev/api/places` を開き、`{"places":[...],"serverTime":"..."}` が出ることを確認する。`not_configured` が出たら 1 の設定が足りていない
+
+- `DEV_AUTH_EMAIL`（ローカル開発用）は Pages には **入れません**。入れても localhost 以外では無視しますが、混乱のもとになります
+- Access の設定がないと、API は誰に対してもエラー（500）を返し、データを出しません
+
 ### 家族の追加・削除
 
 - **追加**: Zero Trust → Access → アプリケーション で、本番とプレビューの **両方** のポリシー「家族」にメールアドレスを足して保存する。追加された人は、URL を開いてそのアドレスでログインすれば使える
@@ -178,4 +240,21 @@ src/
 ├── components/          フォーム・AIブリッジ・URL・バックアップなど
 ├── extract/             抽出処理（プロンプト・JSON取り込み・キーワード辞書・URL取得）。将来 API に差し替えるときはここ
 └── lib/                 提案ロジック・絞り込み・バックアップ・表示用の小物
+functions/api/[[path]].ts  Pages Functions の入口（/api/* をすべて受ける）
+server/
+├── router.ts            API の振り分け。先に Access のログインを確かめる
+├── auth.ts              Access の JWT 検証（署名・発行者・AUD・期限）
+├── validate.ts          入力の検証（カテゴリ・タグなどは決まった値だけ）
+└── places.ts            一覧（差分）・登録・更新（version 競合で 409）・削除フラグ・取り込み
+migrations/              D1 のテーブル定義
 ```
+
+### API
+
+| API | 内容 |
+|---|---|
+| `GET /api/places?since=ISO日時` | since 以降に更新・削除されたものを返す（since なしは全件、削除済みも含む） |
+| `POST /api/places` | 登録。作成者・日時・version はサーバーが付ける |
+| `PUT /api/places/:id` | 更新（人が編集する項目をすべて送る）。`version` が古いと 409「他の人が更新しました。再読み込みしてください」 |
+| `DELETE /api/places/:id?version=N` | 削除フラグを立てる。version を付けると食い違いで 409 |
+| `POST /api/import` | 端末内版のバックアップ JSON を取り込む。同じ ID がすでにあれば上書きしない |
